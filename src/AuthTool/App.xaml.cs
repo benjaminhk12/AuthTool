@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
 using AuthTool.Core.Vault;
@@ -228,13 +229,14 @@ public partial class App : Application
         try { release = await Updater.CheckAsync(); }
         catch (Exception ex)
         {
-            if (userAsked) MessageBox.Show("Couldn't check for updates: " + ex.Message, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+            // Automatic checks fail quietly and try again later; only "Check now" says so.
+            if (userAsked) Dialogs.Ask(_settingsWindow, "Couldn't check for updates",
+                ex is HttpRequestException ? ex.Message + " (Is this PC online?)" : ex.Message, "OK");
             return;
         }
         if (release == null)
         {
-            if (userAsked) MessageBox.Show($"AuthTool {Installer.CurrentVersionText} is the latest version.", "AuthTool",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            if (userAsked) Dialogs.Ask(_settingsWindow, "You're up to date", $"AuthTool {Installer.CurrentVersionText} is the latest version.", "OK");
             return;
         }
         if (!userAsked && _settings.SkippedVersion == release.VersionText) return;
@@ -257,17 +259,17 @@ public partial class App : Application
     private async Task OfferUpdate(Updater.Release release)
     {
         string notes = release.Notes.Length > 600 ? release.Notes[..600] + "…" : release.Notes;
-        var answer = MessageBox.Show($"Update AuthTool from {Installer.CurrentVersionText} to {release.VersionText}?" +
-            (notes.Length > 0 ? "\n\nWhat's new:\n" + notes : "") + "\n\nChoose No to skip this version.",
-            "Update AuthTool", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
-        if (answer == MessageBoxResult.No)
+        int answer = Dialogs.Ask(null, $"Update to AuthTool {release.VersionText}?",
+            $"You have {Installer.CurrentVersionText}." + (notes.Length > 0 ? "\n\nWhat's new:\n" + notes : ""),
+            "Update", "Skip this version", "Not now");
+        if (answer == 1)
         {
             _settings.SkippedVersion = release.VersionText;
             _settings.Save();
             ShowUpdateAvailable(null);
             return;
         }
-        if (answer != MessageBoxResult.Yes) return;
+        if (answer != 0) return;
         try
         {
             ToastWindow.ShowMessage($"Downloading AuthTool {release.VersionText}…");
@@ -277,8 +279,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show("The update didn't install: " + ex.Message + $"\n\nYou can download it from {Updater.ReleasesPage}.",
-                "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Ask(null, "The update didn't install", ex.Message + $"\n\nYou can download it from {Updater.ReleasesPage}.", "OK");
         }
     }
 

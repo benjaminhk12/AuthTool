@@ -69,7 +69,10 @@ if ($Publish) {
     $env:GH_TOKEN = (gh auth token --user $GitHubUser)
     try {
         if (-not $Notes) { $Notes = "AuthTool $Version" }
-        gh release create "v$Version" $exe "$exe.sha256" --repo $Repo --title "AuthTool $Version" --notes $Notes
+        # The notes also go up as a file: AuthTool's updater reads it without using GitHub's rate-limited API.
+        $notesFile = Join-Path $out 'AuthTool.notes.txt'
+        Set-Content -Path $notesFile -Value $Notes -Encoding utf8
+        gh release create "v$Version" $exe "$exe.sha256" $notesFile --repo $Repo --title "AuthTool $Version" --notes $Notes
         if ($LASTEXITCODE) { throw 'Creating the GitHub release failed.' }
         Write-Host "Published https://github.com/$Repo/releases/tag/v$Version" -ForegroundColor Green
     } finally { Remove-Item Env:GH_TOKEN }

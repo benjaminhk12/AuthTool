@@ -5,7 +5,6 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
 
 namespace AuthTool.Services;
 
@@ -25,38 +24,48 @@ internal static class Updater
         public string VersionText => $"{Version.Major}.{Version.Minor}.{Version.Build}";
     }
 
-    private static readonly HttpClient Http = CreateClient();
+    public const string NotesAsset = "AuthTool.notes.txt";
 
-    private static HttpClient CreateClient()
+    private static readonly HttpClient Http = CreateClient(followRedirects: true);
+
+    // For reading where /releases/latest points, without following it.
+    private static readonly HttpClient NoRedirect = CreateClient(followRedirects: false);
+
+    private static HttpClient CreateClient(bool followRedirects)
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        var c = new HttpClient(new HttpClientHandler { AllowAutoRedirect = followRedirects }) { Timeout = TimeSpan.FromMinutes(2) };
         c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AuthTool", Installer.CurrentVersionText));
-        c.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return c;
     }
 
-    /// <summary>The latest release if it's newer than this copy, otherwise null.</summary>
+    /// <summary>
+    /// The latest release if it's newer than this copy, otherwise null. Uses github.com's own
+    /// "releases/latest" redirect rather than GitHub's API, which allows only 60 anonymous calls an hour per
+    /// internet connection (shared by a whole office).
+    /// </summary>
     public static async Task<Release?> CheckAsync()
     {
-        using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest");
+        using var req = new HttpRequestMessage(HttpMethod.Head, $"https://github.com/{Repo}/releases/latest");
+        using var resp = await NoRedirect.SendAsync(req);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null; // No releases yet (or the repo is private).
-        resp.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStreamAsync());
-        var root = doc.RootElement;
-        string tag = root.GetProperty("tag_name").GetString() ?? "";
-        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version)) return null;
-        string? exeUrl = null, shaUrl = null;
-        foreach (var a in root.GetProperty("assets").EnumerateArray())
+        if ((int)resp.StatusCode is 403 or 429) throw new HttpRequestException("GitHub is busy right now. Try again later.");
+        if ((int)resp.StatusCode is < 300 or > 399 || resp.Headers.Location is not { } location) return null;
+
+        // e.g. https://github.com/benjaminhk12/AuthTool/releases/tag/v0.2.2
+        string tag = Uri.UnescapeDataString(location.ToString().TrimEnd('/').Split('/')[^1]);
+        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version) || Normalize(version) <= Normalize(Installer.CurrentVersion))
+            return null;
+
+        string download = $"https://github.com/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/";
+        string notes = "";
+        try
         {
-            string name = a.GetProperty("name").GetString() ?? "";
-            string url = a.GetProperty("browser_download_url").GetString() ?? "";
-            if (name.Equals(ExeAsset, StringComparison.OrdinalIgnoreCase)) exeUrl = url;
-            else if (name.Equals(ShaAsset, StringComparison.OrdinalIgnoreCase)) shaUrl = url;
+            using var n = await Http.GetAsync(download + NotesAsset);
+            if (n.IsSuccessStatusCode) notes = (await n.Content.ReadAsStringAsync()).Trim();
         }
-        if (exeUrl == null) return null;
-        var release = new Release(Normalize(version), tag, root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-            exeUrl, shaUrl, root.GetProperty("html_url").GetString() ?? ReleasesPage);
-        return release.Version > Normalize(Installer.CurrentVersion) ? release : null;
+        catch (HttpRequestException) { } // Notes are optional (older releases have none).
+        return new Release(Normalize(version), tag, notes, download + ExeAsset, download + ShaAsset,
+            $"https://github.com/{Repo}/releases/tag/{Uri.EscapeDataString(tag)}");
     }
 
     /// <summary>Downloads and checks the new exe. Returns its path, or throws with a reason to show.</summary>
