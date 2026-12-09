@@ -12,6 +12,9 @@ public sealed class VaultEntry
     public required string UserName { get; init; }
     public required string Url { get; init; }
     public required string GroupPath { get; init; }
+
+    /// <summary>Position of the entry's group in the KeePass tree (root first), for showing folders in KeePass order.</summary>
+    public int GroupOrder { get; init; }
     public required bool HasPassword { get; init; }
     public OtpSettings? Otp { get; init; }
 

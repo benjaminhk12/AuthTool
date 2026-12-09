@@ -17,6 +17,9 @@ public sealed class AppSettings
     public bool RememberPasswords { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
 
+    /// <summary>Folders collapsed in the picker, as "database path|group path".</summary>
+    public List<string> CollapsedFolders { get; set; } = [];
+
     /// <summary>System, Light or Dark.</summary>
     public string Theme { get; set; } = "System";
 

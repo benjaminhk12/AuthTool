@@ -34,6 +34,26 @@ public sealed class EntryRow : INotifyPropertyChanged
     public Brush AvatarBackground { get; }
     public Brush AvatarForeground { get; }
 
+    private string? _revealed;
+    public bool Revealed => _revealed != null;
+    public string PasswordDisplay => _revealed ?? "••••••";
+    public string RevealGlyph => Revealed ? "\uED1A" : "\uE7B3";
+
+    /// <summary>Shows or hides the password in the row. Returns false if it couldn't be read.</summary>
+    public bool ToggleReveal()
+    {
+        if (_revealed != null) _revealed = null;
+        else
+        {
+            _revealed = Entry.GetPassword();
+            if (_revealed == null) return false;
+        }
+        OnChanged(nameof(Revealed)); OnChanged(nameof(PasswordDisplay)); OnChanged(nameof(RevealGlyph));
+        return true;
+    }
+
+    public void Conceal() { if (_revealed != null) ToggleReveal(); }
+
     public string Code { get => _code; private set => Set(ref _code, value); }
     public int Remaining
     {
@@ -83,4 +103,16 @@ public sealed class EntryRow : INotifyPropertyChanged
     }
 
     private void OnChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>A KeePass folder heading in the picker list. Click to collapse or expand.</summary>
+public sealed class FolderRow(string key, string database, string path, int count, bool collapsed)
+{
+    public string Key { get; } = key;
+    public string Database { get; } = database;
+    public string Path { get; } = path;
+    public string PathSuffix => Path.Length > 0 ? "  /  " + Path : "";
+    public string CountText { get; } = count.ToString();
+    public bool Collapsed { get; } = collapsed;
+    public string Chevron => Collapsed ? "\uE76C" : "\uE70D";
 }

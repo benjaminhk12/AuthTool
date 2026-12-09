@@ -18,7 +18,9 @@ public partial class PickerWindow : Window
     private readonly Action _onActivity;
     private readonly Action _openSettings;
     private readonly Action _toggleTheme;
-    private readonly ObservableCollection<EntryRow> _rows = [];
+    private readonly ObservableCollection<object> _rows = [];
+    private readonly Func<AppSettings> _settings;
+    private readonly Action _saveSettings;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _unlockRequested;
     private bool _forcePassword;
@@ -26,7 +28,7 @@ public partial class PickerWindow : Window
     private bool _busy;
 
     internal PickerWindow(VaultService vault, UnlockService unlock, ClipboardService clipboard,
-        Action onActivity, Action openSettings, Action toggleTheme)
+        Action onActivity, Action openSettings, Action toggleTheme, Func<AppSettings> settings, Action saveSettings)
     {
         InitializeComponent();
         _vault = vault;
@@ -35,6 +37,8 @@ public partial class PickerWindow : Window
         _onActivity = onActivity;
         _openSettings = openSettings;
         _toggleTheme = toggleTheme;
+        _settings = settings;
+        _saveSettings = saveSettings;
         Results.ItemsSource = _rows;
         _tick.Tick += (_, _) => TickRows();
         _vault.Changed += (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible && !_busy) Refresh(); });
@@ -74,6 +78,7 @@ public partial class PickerWindow : Window
     public void HidePicker()
     {
         _tick.Stop();
+        foreach (var r in _rows.OfType<EntryRow>()) r.Conceal();
         MasterPassword.Clear();
         Hide();
     }
@@ -128,25 +133,72 @@ public partial class PickerWindow : Window
         CountOtp.Text = all.Count(e => e.HasOtp).ToString();
 
         _rows.Clear();
-        foreach (var e in matches.Take(200)) _rows.Add(new EntryRow(e));
+        if (SearchBox.Text.Trim().Length == 0) AddGrouped(matches);
+        else foreach (var e in matches.Take(200)) _rows.Add(new EntryRow(e)); // Searching: best matches first, flat.
         TickRows();
-        if (_rows.Count > 0) Results.SelectedIndex = 0;
+        SelectEntry(0, +1);
 
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = _rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        int entryCount = _rows.Count(r => r is EntryRow);
 
         string? empty = null;
         if (_vault.Databases.Count == 0) empty = "No databases yet. Open Settings to add your .kdbx files.";
-        else if (_vault.AnyUnlocked && _rows.Count == 0)
+        else if (_vault.AnyUnlocked && entryCount == 0 && !_rows.Any(r => r is FolderRow))
             empty = SearchBox.Text.Length > 0 ? $"No matches for \u201C{SearchBox.Text}\u201D" : "Nothing to show.";
         EmptyText.Text = empty ?? "";
         EmptyText.Visibility = empty != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>Lists entries under KeePass folder headings, in the database's own folder order.</summary>
+    private void AddGrouped(List<VaultEntry> entries)
+    {
+        var dbOrder = _vault.Databases.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
+        var collapsed = new HashSet<string>(_settings().CollapsedFolders, StringComparer.OrdinalIgnoreCase);
+        var groups = entries
+            .GroupBy(e => (e.Database, e.GroupPath, e.GroupOrder))
+            .OrderBy(g => dbOrder.GetValueOrDefault(g.Key.Database))
+            .ThenBy(g => g.Key.GroupOrder);
+        foreach (var g in groups)
+        {
+            string key = g.Key.Database.Config.Path + "|" + g.Key.GroupPath;
+            bool isCollapsed = collapsed.Contains(key);
+            _rows.Add(new FolderRow(key, g.Key.Database.Config.Name, g.Key.GroupPath, g.Count(), isCollapsed));
+            if (isCollapsed) continue;
+            foreach (var e in g.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase))
+                _rows.Add(new EntryRow(e));
+        }
+    }
+
+    private void OnFolderClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FolderRow f) return;
+        e.Handled = true;
+        var list = _settings().CollapsedFolders;
+        if (!list.Remove(f.Key)) list.Add(f.Key);
+        _saveSettings();
+        object? selected = Results.SelectedItem;
+        ApplyFilter();
+        if (selected is EntryRow sr && _rows.OfType<EntryRow>().FirstOrDefault(r => r.Entry == sr.Entry) is { } again)
+            Results.SelectedItem = again;
+        SearchBox.Focus();
+    }
+
+    /// <summary>Selects the nearest entry row from index in the given direction, skipping folder headings.</summary>
+    private void SelectEntry(int index, int direction)
+    {
+        if (_rows.Count == 0) return;
+        index = Math.Clamp(index, 0, _rows.Count - 1);
+        for (int i = index; i >= 0 && i < _rows.Count; i += direction)
+            if (_rows[i] is EntryRow) { Results.SelectedIndex = i; Results.ScrollIntoView(_rows[i]); return; }
+        for (int i = index; i >= 0 && i < _rows.Count; i -= direction)
+            if (_rows[i] is EntryRow) { Results.SelectedIndex = i; Results.ScrollIntoView(_rows[i]); return; }
+    }
+
     private void TickRows()
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var r in _rows) r.Tick(now);
+        foreach (var r in _rows.OfType<EntryRow>()) r.Tick(now);
     }
 
     private void FocusInput()
@@ -308,15 +360,13 @@ public partial class PickerWindow : Window
                 e.Handled = true;
                 break;
             case Key.Down or Key.Up when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
-                int i = Results.SelectedIndex + (e.Key == Key.Down ? 1 : -1);
-                Results.SelectedIndex = Math.Clamp(i, 0, _rows.Count - 1);
-                Results.ScrollIntoView(Results.SelectedItem);
+                int dir = e.Key == Key.Down ? 1 : -1;
+                SelectEntry(Results.SelectedIndex + dir, dir);
                 e.Handled = true;
                 break;
             case Key.PageDown or Key.PageUp when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
-                int j = Results.SelectedIndex + (e.Key == Key.PageDown ? 8 : -8);
-                Results.SelectedIndex = Math.Clamp(j, 0, _rows.Count - 1);
-                Results.ScrollIntoView(Results.SelectedItem);
+                int pdir = e.Key == Key.PageDown ? 1 : -1;
+                SelectEntry(Results.SelectedIndex + 8 * pdir, pdir);
                 e.Handled = true;
                 break;
             case Key.Enter when !MasterPassword.IsKeyboardFocused && Results.SelectedItem is EntryRow row:
@@ -334,9 +384,18 @@ public partial class PickerWindow : Window
         }
     }
 
-    private void OnResultsDoubleClick(object sender, MouseButtonEventArgs e)
+    private void OnRowClick(object sender, MouseButtonEventArgs e)
     {
-        if (Results.SelectedItem is EntryRow row) CopyDefault(row);
+        if ((sender as FrameworkElement)?.DataContext is EntryRow row) CopyDefault(row);
+    }
+
+    private void OnRevealClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } r) return;
+        foreach (var other in _rows.OfType<EntryRow>()) if (other != r) other.Conceal();
+        if (!r.ToggleReveal()) ToastWindow.ShowMessage("That entry is no longer available. Try again.");
+        _onActivity();
+        SearchBox.Focus();
     }
 
     private void OnCopyPasswordClick(object sender, RoutedEventArgs e) { if (RowOf(sender) is { } r) CopyPassword(r); }

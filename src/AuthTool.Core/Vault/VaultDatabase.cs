@@ -173,6 +173,9 @@ public sealed class VaultDatabase : IDisposable
     private IReadOnlyList<VaultEntry> BuildEntries(PwDatabase db)
     {
         var list = new List<VaultEntry>();
+        var groupOrder = new Dictionary<PwUuid, int> { [db.RootGroup.Uuid] = 0 };
+        int gi = 1;
+        foreach (var g in db.RootGroup.GetGroups(true)) groupOrder[g.Uuid] = gi++;
         foreach (var e in db.RootGroup.GetEntries(true))
         {
             if (e.ParentGroup != null && IsInRecycleBin(db, e.ParentGroup)) continue;
@@ -192,6 +195,7 @@ public sealed class VaultDatabase : IDisposable
                 GroupPath = e.ParentGroup == null || e.ParentGroup == db.RootGroup
                     ? "" : e.ParentGroup.GetFullPath(" / ", false),
                 HasPassword = hasPassword,
+                GroupOrder = e.ParentGroup != null && groupOrder.TryGetValue(e.ParentGroup.Uuid, out int order) ? order : 0,
                 Otp = otp is null ? null : otp with
                 {
                     Issuer = otp.Issuer.Length > 0 ? otp.Issuer : title,

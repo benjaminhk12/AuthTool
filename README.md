@@ -19,7 +19,8 @@ click: the password or the current 2FA code goes to the clipboard.
 | `Ctrl+Alt+K` (default) | Open the picker. Change it in Settings. |
 | Type | Search title, user name, URL, group |
 | `↑` `↓` | Move |
-| `Enter` / click the password button | Copy password |
+| `Enter` / click the row | Copy password (or the code if there is no password) |
+| Eye button | Show or hide the password in the row |
 | `Shift+Enter` / click the code | Copy the current 2FA code |
 | `Ctrl+B` | Copy user name |
 | `Alt+1` `Alt+2` `Alt+3` | All / Passwords / 2FA codes |

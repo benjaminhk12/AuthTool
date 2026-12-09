@@ -54,7 +54,8 @@ public partial class App : Application
         _unlock = new UnlockService(_vault, new CredentialStore(), () => _settings);
         _hotkey = new HotkeyManager();
         _hotkey.Pressed += (_, _) => ShowPicker();
-        _picker = new PickerWindow(_vault, _unlock, _clipboard, MarkActivity, () => OpenSettings(false), ToggleTheme);
+        _picker = new PickerWindow(_vault, _unlock, _clipboard, MarkActivity, () => OpenSettings(false), ToggleTheme,
+            () => _settings, () => _settings.Save());
         _tray = new TrayIcon(
             showPicker: ShowPicker,
             openImport: OpenImport,
