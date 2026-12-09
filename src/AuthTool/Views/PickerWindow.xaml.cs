@@ -432,17 +432,17 @@ public partial class PickerWindow : Window
                 HidePicker();
                 e.Handled = true;
                 break;
-            case Key.Down or Key.Up when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
+            case Key.Down or Key.Up when _rows.Count > 0 && !MasterPassword.IsKeyboardFocusWithin:
                 int dir = e.Key == Key.Down ? 1 : -1;
                 SelectRow(Results.SelectedIndex + dir);
                 e.Handled = true;
                 break;
-            case Key.PageDown or Key.PageUp when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
+            case Key.PageDown or Key.PageUp when _rows.Count > 0 && !MasterPassword.IsKeyboardFocusWithin:
                 int pdir = e.Key == Key.PageDown ? 1 : -1;
                 SelectRow(Results.SelectedIndex + 8 * pdir);
                 e.Handled = true;
                 break;
-            case Key.Enter when !MasterPassword.IsKeyboardFocused && Results.SelectedItem is FolderRow folder:
+            case Key.Enter when !MasterPassword.IsKeyboardFocusWithin && Results.SelectedItem is FolderRow folder:
                 ToggleFolder(folder);
                 e.Handled = true;
                 break;
@@ -450,7 +450,7 @@ public partial class PickerWindow : Window
                 ToggleFolder(arrowFolder, expand: e.Key == Key.Right);
                 e.Handled = true;
                 break;
-            case Key.Enter when !MasterPassword.IsKeyboardFocused && Results.SelectedItem is EntryRow row:
+            case Key.Enter when !MasterPassword.IsKeyboardFocusWithin && Results.SelectedItem is EntryRow row:
                 if (mods.HasFlag(ModifierKeys.Shift)) CopyCode(row);
                 else CopyDefault(row);
                 e.Handled = true;

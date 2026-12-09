@@ -11,7 +11,7 @@
     <AssemblyName>AuthTool</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.7</Version>
+    <Version>0.2.8</Version>
     <Product>AuthTool</Product>
     <Description>Hotkey picker for KeePass passwords and 2FA codes</Description>
     <!-- Avoid clashes between WPF and WinForms names; we import what we need explicitly. -->
