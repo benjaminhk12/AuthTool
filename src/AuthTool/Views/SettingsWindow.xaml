@@ -251,7 +251,7 @@
                         <StackPanel>
                             <TextBlock Text="Check for updates automatically" FontWeight="SemiBold"/>
                             <TextBlock Style="{StaticResource Muted}" x:Name="VersionText"/>
-                            <TextBlock Style="{StaticResource Muted}" Text="New versions come from GitHub. You're asked before anything installs."/>
+                            <TextBlock Style="{StaticResource Muted}" Text="You're asked before anything installs."/>
                         </StackPanel>
                         <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Check now" Click="OnCheckNowClick" Padding="12,5"
                                 Margin="0,0,14,0" VerticalAlignment="Center"/>

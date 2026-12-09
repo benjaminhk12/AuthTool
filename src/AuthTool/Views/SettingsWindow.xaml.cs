@@ -44,7 +44,7 @@ public partial class SettingsWindow : Window
         _capturingHotkey = capturingHotkey;
         _checkForUpdates = checkForUpdates;
         CheckForUpdates.IsChecked = _settings.CheckForUpdates;
-        VersionText.Text = $"Version {Installer.CurrentVersionText}" + (Installer.IsRunningInstalled ? "" : Installer.IsReleaseBuild ? " (not installed)" : " (development build)");
+        VersionText.Text = $"Version {Installer.CurrentVersionText}" + (Installer.IsRunningInstalled || AppSettings.IsDemo ? "" : Installer.IsReleaseBuild ? " (not installed)" : " (development build)");
         _originalTheme = current.Theme;
         foreach (var d in _settings.Databases) _rows.Add(NewRow(d));
         DbList.ItemsSource = _rows;
