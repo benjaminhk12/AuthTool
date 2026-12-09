@@ -26,16 +26,29 @@ internal sealed class ToastWindow : Window
 
         Content = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x1F, 0x23, 0x2B)),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16, 10, 16, 10),
+            Background = (Brush)Application.Current.FindResource("ToastBg"),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 11, 18, 11),
             Margin = new Thickness(10),
-            Child = new TextBlock
+            Child = new StackPanel
             {
-                Text = message,
-                Foreground = Brushes.White,
-                FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 13,
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "\uE73E", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)), VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 10, 0),
+                    },
+                    new TextBlock
+                    {
+                        Text = message,
+                        Foreground = (Brush)Application.Current.FindResource("ToastText"),
+                        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+                        FontSize = 13, FontWeight = FontWeights.Medium,
+                    },
+                },
             },
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.3 },
         };

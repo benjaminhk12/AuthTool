@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+    <SolidColorBrush x:Key="Accent" Color="#6680F5"/>
+    <SolidColorBrush x:Key="AccentSoft" Color="#2E6680F5"/>
+    <SolidColorBrush x:Key="AccentText" Color="#AFC0FF"/>
+    <SolidColorBrush x:Key="WindowBg" Color="#16171C"/>
+    <SolidColorBrush x:Key="PanelBg" Color="#F5202128"/>
+    <SolidColorBrush x:Key="CardBg" Color="#202128"/>
+    <SolidColorBrush x:Key="FieldBg" Color="#0DFFFFFF"/>
+    <SolidColorBrush x:Key="Line" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="Soft" Color="#0FFFFFFF"/>
+    <SolidColorBrush x:Key="Soft2" Color="#1AFFFFFF"/>
+    <SolidColorBrush x:Key="Selected" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="Text" Color="#F3F4F7"/>
+    <SolidColorBrush x:Key="TextMuted" Color="#A3A7B3"/>
+    <SolidColorBrush x:Key="Danger" Color="#F87171"/>
+    <SolidColorBrush x:Key="Success" Color="#86EFAC"/>
+    <SolidColorBrush x:Key="SwitchOff" Color="#3A3C46"/>
+    <SolidColorBrush x:Key="ToastBg" Color="#F3F4F7"/>
+    <SolidColorBrush x:Key="ToastText" Color="#111827"/>
+    <Color x:Key="ShadowColor">#000000</Color>
+    <sys:Double x:Key="ShadowOpacity">0.55</sys:Double>
+    <sys:Boolean x:Key="IsDark">True</sys:Boolean>
+</ResourceDictionary>

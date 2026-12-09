@@ -19,6 +19,7 @@ public partial class App : Application
     private AppSettings _settings = new();
     private readonly VaultService _vault = new();
     private readonly ClipboardService _clipboard = new();
+    private UnlockService _unlock = null!;
     private readonly DatabaseWatcher _watcher = new();
     private HotkeyManager? _hotkey;
     private PickerWindow? _picker;
@@ -49,9 +50,11 @@ public partial class App : Application
         MessageService.MessageShowing += msg => Dispatcher.BeginInvoke(() => ToastWindow.ShowMessage(msg));
 
         _settings = AppSettings.Load();
+        ThemeManager.Initialize(_settings.Theme);
+        _unlock = new UnlockService(_vault, new CredentialStore(), () => _settings);
         _hotkey = new HotkeyManager();
         _hotkey.Pressed += (_, _) => ShowPicker();
-        _picker = new PickerWindow(_vault, _clipboard, MarkActivity, () => OpenSettings(false));
+        _picker = new PickerWindow(_vault, _unlock, _clipboard, MarkActivity, () => OpenSettings(false), ToggleTheme);
         _tray = new TrayIcon(
             showPicker: ShowPicker,
             openImport: OpenImport,
@@ -61,6 +64,7 @@ public partial class App : Application
         _vault.Changed += (_, _) => Dispatcher.BeginInvoke(() => _tray?.SetLocked(!_vault.AnyUnlocked));
 
         ApplySettings(reconfigureDatabases: true);
+        Task.Run(_unlock.UnlockSaved); // Remembered passwords open silently at start-up.
 
         _idleTimer.Tick += (_, _) => CheckIdle();
         _idleTimer.Start();
@@ -74,7 +78,8 @@ public partial class App : Application
 
     private void ApplySettings(bool reconfigureDatabases)
     {
-        _clipboard.ClearAfterSeconds = _settings.ClipboardClearSeconds;
+        _clipboard.ClearAfterSeconds = _settings.ClearClipboard ? _settings.ClipboardClearSeconds : 0;
+        if (!_settings.RememberPasswords) _unlock.Store.Clear();
         if (reconfigureDatabases)
         {
             _vault.Configure(_settings.Databases);
@@ -98,15 +103,22 @@ public partial class App : Application
 
     private void CheckIdle()
     {
-        if (_settings.LockAfterIdleMinutes <= 0 || !_vault.AnyUnlocked) return;
+        if (!_settings.LockWhenIdle || _settings.LockAfterIdleMinutes <= 0 || !_vault.AnyUnlocked) return;
         if (_picker?.IsVisible == true) { MarkActivity(); return; }
         if (DateTime.UtcNow - _lastActivity > TimeSpan.FromMinutes(_settings.LockAfterIdleMinutes))
             LockAll();
     }
 
+    private void ToggleTheme()
+    {
+        _settings.Theme = ThemeManager.IsDark ? "Light" : "Dark";
+        ThemeManager.Apply(_settings.Theme);
+        _settings.Save();
+    }
+
     private void LockAll()
     {
-        _vault.LockAll();
+        _unlock.LockAll();
         _picker?.HidePicker();
     }
 
@@ -130,7 +142,7 @@ public partial class App : Application
         _hotkey?.Unregister(); // So the shortcut box can capture the current shortcut.
         try
         {
-            var w = new SettingsWindow(_settings, firstRun);
+            var w = new SettingsWindow(_settings, firstRun, () => _unlock.Store.Clear());
             if (w.ShowDialog() == true && w.Result is { } updated)
             {
                 bool dbChanged = System.Text.Json.JsonSerializer.Serialize(updated.Databases)
@@ -138,6 +150,7 @@ public partial class App : Application
                 _settings = updated;
                 _settings.Save();
                 ApplySettings(reconfigureDatabases: dbChanged);
+                ThemeManager.Apply(_settings.Theme);
                 if (firstRun) _tray?.ShowBalloon($"Ready. Press {_settings.Hotkey} to open the picker.");
                 return;
             }

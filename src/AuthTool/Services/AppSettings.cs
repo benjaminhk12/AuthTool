@@ -9,10 +9,16 @@ public sealed class AppSettings
 {
     public List<DatabaseConfig> Databases { get; set; } = [];
     public string Hotkey { get; set; } = "Ctrl+Alt+K";
+    public bool ClearClipboard { get; set; } = true;
     public int ClipboardClearSeconds { get; set; } = 20;
+    public bool LockWhenIdle { get; set; } = false;
     public int LockAfterIdleMinutes { get; set; } = 15;
-    public bool LockOnWindowsLock { get; set; } = true;
+    public bool LockOnWindowsLock { get; set; } = false;
+    public bool RememberPasswords { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
+
+    /// <summary>System, Light or Dark.</summary>
+    public string Theme { get; set; } = "System";
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AuthTool");
     public static string FilePath => Path.Combine(Folder, "settings.json");

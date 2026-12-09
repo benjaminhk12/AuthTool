@@ -1,28 +1,54 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Media;
 using AuthTool.Core.Otp;
 using AuthTool.Core.Vault;
+using AuthTool.Services;
 
 namespace AuthTool.Views;
 
-/// <summary>One row in the picker, with a live 2FA code.</summary>
-public sealed class EntryRow(VaultEntry entry) : INotifyPropertyChanged
+/// <summary>One row in the picker, with a live 2FA code and countdown ring.</summary>
+public sealed class EntryRow : INotifyPropertyChanged
 {
+    // Ring: 16px ellipse, 2.4px stroke; dash lengths are in stroke-thickness units.
+    private const double RingLength = Math.PI * (16 - 2.4) / 2.4;
     private string _code = "";
     private int _remaining;
 
-    public VaultEntry Entry { get; } = entry;
+    public EntryRow(VaultEntry entry)
+    {
+        Entry = entry;
+        int hue = 0;
+        foreach (char c in entry.Title) hue = (hue * 31 + c) % 360;
+        AvatarBackground = new SolidColorBrush(ThemeManager.IsDark ? Hsl(hue, 0.38, 0.24) : Hsl(hue, 0.80, 0.93));
+        AvatarForeground = new SolidColorBrush(ThemeManager.IsDark ? Hsl(hue, 0.85, 0.80) : Hsl(hue, 0.60, 0.32));
+    }
+
+    public VaultEntry Entry { get; }
     public string Title => Entry.Title;
     public string Subtitle => Entry.Subtitle;
     public bool HasPassword => Entry.HasPassword;
     public bool HasOtp => Entry.HasOtp;
     public bool HasUserName => Entry.UserName.Length > 0;
     public string Initial => Title.Length > 0 ? char.ToUpperInvariant(Title[0]).ToString() : "?";
+    public Brush AvatarBackground { get; }
+    public Brush AvatarForeground { get; }
 
     public string Code { get => _code; private set => Set(ref _code, value); }
-    public int Remaining { get => _remaining; private set { if (Set(ref _remaining, value)) OnChanged(nameof(Progress)); } }
-    public double Progress => Entry.Otp is { } o ? (double)Remaining / o.Period : 0;
+    public int Remaining
+    {
+        get => _remaining;
+        private set { if (Set(ref _remaining, value)) { OnChanged(nameof(RingDash)); OnChanged(nameof(ExpiringSoon)); } }
+    }
     public bool ExpiringSoon => Remaining <= 5;
+    public DoubleCollection RingDash
+    {
+        get
+        {
+            double frac = Entry.Otp is { } o ? (double)Remaining / o.Period : 0;
+            return [RingLength * frac, RingLength * 2];
+        }
+    }
 
     public void Tick(DateTimeOffset now)
     {
@@ -31,9 +57,19 @@ public sealed class EntryRow(VaultEntry entry) : INotifyPropertyChanged
         {
             Code = Totp.Format(otp.Generate(now));
             Remaining = otp.SecondsRemaining(now);
-            OnChanged(nameof(ExpiringSoon));
         }
         catch (Exception) { Code = "error"; }
+    }
+
+    private static Color Hsl(double h, double s, double l)
+    {
+        double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = l - c / 2;
+        var (r, g, b) = h switch
+        {
+            < 60 => (c, x, 0d), < 120 => (x, c, 0d), < 180 => (0d, c, x),
+            < 240 => (0d, x, c), < 300 => (x, 0d, c), _ => (c, 0d, x),
+        };
+        return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -22,6 +22,7 @@ public partial class ImportWindow : Window
     internal ImportWindow(VaultService vault)
     {
         InitializeComponent();
+        ThemeManager.ApplyTitleBar(this);
         _vault = vault;
         Grid.ItemsSource = _rows;
         DbPicker.ItemsSource = vault.Databases.Where(d => d.IsUnlocked).ToList();
@@ -177,7 +178,11 @@ public partial class ImportWindow : Window
         }
     }
 
-    private void ShowMessage(string text) => Messages.Text = text;
+    private void ShowMessage(string text)
+    {
+        Messages.Text = text;
+        MessagesBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private sealed record GroupItem(PwUuid Uuid, string Path);
 

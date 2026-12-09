@@ -15,35 +15,44 @@ public partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly ObservableCollection<DbRow> _rows = [];
-    private bool _loadingDetails;
+    private readonly Action _forgetPasswords;
+    private readonly string _originalTheme;
+    private bool _loaded;
 
     /// <summary>The edited settings, set when the user saves.</summary>
     public AppSettings? Result { get; private set; }
 
-    internal SettingsWindow(AppSettings current, bool firstRun)
+    internal SettingsWindow(AppSettings current, bool firstRun, Action forgetPasswords)
     {
         InitializeComponent();
+        ThemeManager.ApplyTitleBar(this);
         _settings = current.Clone();
+        _forgetPasswords = forgetPasswords;
+        _originalTheme = current.Theme;
         foreach (var d in _settings.Databases) _rows.Add(new DbRow(d));
         DbList.ItemsSource = _rows;
 
         HotkeyBox.Text = _settings.Hotkey;
+        RememberPasswords.IsChecked = _settings.RememberPasswords;
+        ClearClipboard.IsChecked = _settings.ClearClipboard;
         ClearSeconds.Text = _settings.ClipboardClearSeconds.ToString();
+        LockWhenIdle.IsChecked = _settings.LockWhenIdle;
         LockMinutes.Text = _settings.LockAfterIdleMinutes.ToString();
         LockOnWindowsLock.IsChecked = _settings.LockOnWindowsLock;
         StartWithWindows.IsChecked = _settings.StartWithWindows;
+        (_settings.Theme switch { "Light" => ThemeLight, "Dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
 
         if (firstRun && _rows.Count == 0)
         {
             foreach (var d in KeePassConfigReader.FindDatabases()) _rows.Add(new DbRow(d));
-            if (_rows.Count > 0)
-                FirstRunNote.Text = $"Found {_rows.Count} database(s) from KeePass. Check them, remove any you don't want, then Save.";
+            FirstRunNote.Text = _rows.Count > 0
+                ? $"Found {_rows.Count} database(s) from KeePass. Remove any you don't want, then Save."
+                : "Add the .kdbx files you want in the picker, then Save.";
         }
-        if (_rows.Count > 0) DbList.SelectedIndex = 0;
-        UpdateDetails();
+        UpdateSwitchPanels();
+        Closed += (_, _) => { if (Result == null) ThemeManager.Apply(_originalTheme); };
+        _loaded = true;
     }
-
-    private DbRow? Selected => DbList.SelectedItem as DbRow;
 
     private void OnAddClick(object sender, RoutedEventArgs e)
     {
@@ -64,59 +73,57 @@ public partial class SettingsWindow : Window
     {
         if (_rows.Any(r => string.Equals(Path.GetFullPath(r.Config.Path), Path.GetFullPath(c.Path), StringComparison.OrdinalIgnoreCase)))
             return false;
-        var row = new DbRow(c);
-        _rows.Add(row);
-        DbList.SelectedItem = row;
+        _rows.Add(new DbRow(c));
         return true;
     }
 
-    private void OnRemoveClick(object sender, RoutedEventArgs e)
+    private static DbRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as DbRow;
+
+    private void OnEditDbClick(object sender, RoutedEventArgs e)
     {
-        if (Selected is { } r) _rows.Remove(r);
-        if (_rows.Count > 0) DbList.SelectedIndex = 0;
+        if (RowOf(sender) is { } r) r.Editing = !r.Editing;
     }
 
-    private void OnDbSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateDetails();
-
-    private void UpdateDetails()
+    private void OnRemoveDbClick(object sender, RoutedEventArgs e)
     {
-        _loadingDetails = true;
-        var r = Selected;
-        DbDetails.IsEnabled = RemoveButton.IsEnabled = r != null;
-        DbName.Text = r?.Config.DisplayName ?? "";
-        DbUsesPassword.IsChecked = r?.Config.UsePassword ?? true;
-        DbUsesWindows.IsChecked = r?.Config.UseWindowsAccount ?? false;
-        DbKeyFile.Text = r?.Config.KeyFilePath is { Length: > 0 } k ? Path.GetFileName(k) : "None";
-        DbKeyFile.ToolTip = r?.Config.KeyFilePath;
-        _loadingDetails = false;
-    }
-
-    private void OnDbDetailChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loadingDetails || Selected is not { } r) return;
-        r.Config.DisplayName = string.IsNullOrWhiteSpace(DbName.Text) ? null : DbName.Text.Trim();
-        r.Config.UsePassword = DbUsesPassword.IsChecked == true;
-        r.Config.UseWindowsAccount = DbUsesWindows.IsChecked == true;
-        r.Refresh();
+        if (RowOf(sender) is { } r) _rows.Remove(r);
     }
 
     private void OnKeyFileClick(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } r) return;
+        if (RowOf(sender) is not { } r) return;
         var dlg = new OpenFileDialog { Filter = "Key files (*.keyx;*.key)|*.keyx;*.key|All files (*.*)|*.*" };
-        if (dlg.ShowDialog(this) != true) return;
-        r.Config.KeyFilePath = dlg.FileName;
-        r.Refresh();
-        UpdateDetails();
+        if (dlg.ShowDialog(this) == true) r.KeyFilePath = dlg.FileName;
     }
 
     private void OnClearKeyFileClick(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } r) return;
-        r.Config.KeyFilePath = null;
-        r.Refresh();
-        UpdateDetails();
+        if (RowOf(sender) is { } r) r.KeyFilePath = null;
     }
+
+    private void OnForgetClick(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Forget all saved master passwords? You'll type each one again the next time AuthTool unlocks.",
+                "Forget saved passwords", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        _forgetPasswords();
+        ErrorText.Text = "";
+    }
+
+    private void OnSwitchClick(object sender, RoutedEventArgs e) => UpdateSwitchPanels();
+
+    private void UpdateSwitchPanels()
+    {
+        ClearSecondsPanel.Visibility = ClearClipboard.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+        LockMinutesPanel.Visibility = LockWhenIdle.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    private void OnThemeChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        ThemeManager.Apply(SelectedTheme); // Live preview; reverted on Cancel.
+    }
+
+    private string SelectedTheme => ThemeDark.IsChecked == true ? "Dark" : ThemeLight.IsChecked == true ? "Light" : "System";
 
     private void OnHotkeyKeyDown(object sender, KeyEventArgs e)
     {
@@ -137,46 +144,67 @@ public partial class SettingsWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(ClearSeconds.Text, out int clear) || clear < 0 || clear > 3600)
-        { ErrorText.Text = "Clipboard seconds must be 0 to 3600."; return; }
-        if (!int.TryParse(LockMinutes.Text, out int lockMin) || lockMin < 0 || lockMin > 1440)
-        { ErrorText.Text = "Lock minutes must be 0 to 1440."; return; }
+        int clear = _settings.ClipboardClearSeconds, lockMin = _settings.LockAfterIdleMinutes;
+        if (ClearClipboard.IsChecked == true && (!int.TryParse(ClearSeconds.Text, out clear) || clear < 1 || clear > 3600))
+        { ErrorText.Text = "Clipboard delay must be 1 to 3600 seconds."; return; }
+        if (LockWhenIdle.IsChecked == true && (!int.TryParse(LockMinutes.Text, out lockMin) || lockMin < 1 || lockMin > 1440))
+        { ErrorText.Text = "Lock delay must be 1 to 1440 minutes."; return; }
         if (!HotkeyManager.TryParse(HotkeyBox.Text, out _, out _, out var err))
         { ErrorText.Text = err ?? "Invalid shortcut."; return; }
         foreach (var r in _rows)
         {
             if (!r.Config.UsePassword && !r.Config.UseWindowsAccount && string.IsNullOrWhiteSpace(r.Config.KeyFilePath))
-            { ErrorText.Text = $"{r.Name}: choose at least one way to unlock it."; return; }
+            { ErrorText.Text = $"{r.Name}: choose at least one way to unlock it."; r.Editing = true; return; }
         }
 
         _settings.Databases = _rows.Select(r => r.Config).ToList();
         _settings.Hotkey = HotkeyBox.Text;
+        _settings.RememberPasswords = RememberPasswords.IsChecked == true;
+        _settings.ClearClipboard = ClearClipboard.IsChecked == true;
         _settings.ClipboardClearSeconds = clear;
+        _settings.LockWhenIdle = LockWhenIdle.IsChecked == true;
         _settings.LockAfterIdleMinutes = lockMin;
         _settings.LockOnWindowsLock = LockOnWindowsLock.IsChecked == true;
         _settings.StartWithWindows = StartWithWindows.IsChecked == true;
+        _settings.Theme = SelectedTheme;
         Result = _settings;
         DialogResult = true;
     }
 
     private sealed class DbRow(DatabaseConfig config) : INotifyPropertyChanged
     {
+        private bool _editing;
         public DatabaseConfig Config { get; } = config;
         public string Name => Config.Name;
         public string Path => Config.Path;
+
+        public bool Editing { get => _editing; set { _editing = value; Changed(); } }
+        public Visibility EditorVisibility => _editing ? Visibility.Visible : Visibility.Collapsed;
+        public string EditLabel => _editing ? "Done" : "Edit";
+
+        public string DisplayName
+        {
+            get => Config.DisplayName ?? "";
+            set { Config.DisplayName = string.IsNullOrWhiteSpace(value) ? null : value.Trim(); Changed(); }
+        }
+        public bool UsePassword { get => Config.UsePassword; set { Config.UsePassword = value; Changed(); } }
+        public bool UseWindowsAccount { get => Config.UseWindowsAccount; set { Config.UseWindowsAccount = value; Changed(); } }
+        public string? KeyFilePath { get => Config.KeyFilePath; set { Config.KeyFilePath = value; Changed(); } }
+        public string KeyFileName => string.IsNullOrWhiteSpace(Config.KeyFilePath) ? "None" : System.IO.Path.GetFileName(Config.KeyFilePath);
+
         public string KeyDescription
         {
             get
             {
                 var parts = new List<string>();
-                if (Config.UsePassword) parts.Add("password");
+                if (Config.UsePassword) parts.Add("Password");
                 if (!string.IsNullOrWhiteSpace(Config.KeyFilePath)) parts.Add("key file");
                 if (Config.UseWindowsAccount) parts.Add("Windows account");
-                return parts.Count == 0 ? "(nothing set)" : string.Join(" + ", parts);
+                return parts.Count == 0 ? "Not set" : string.Join(" + ", parts);
             }
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
-        public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        private void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 }
