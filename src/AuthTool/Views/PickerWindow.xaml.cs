@@ -50,25 +50,43 @@ public partial class PickerWindow : Window
         ThemeManager.Changed += () => { if (IsVisible) ApplyFilter(); }; // Avatar colours depend on the theme.
     }
 
+    // Counts shows and hides, so a delayed hide or reveal from an earlier one can't undo a newer one.
+    private int _visit;
+
     /// <summary>Shows the picker next to the mouse pointer, ready to type.</summary>
     public async void ShowNearCursor()
     {
+        int visit = ++_visit;
         _unlockRequested = false;
         _forcePassword = false;
         SearchBox.Text = "";
         MasterPassword.Clear();
         UnlockError.Visibility = Visibility.Collapsed;
         _helloAvailable = await WindowsHello.IsAvailableAsync();
-        Refresh();
+        Refresh(); // The up-to-date list (folders closed after a copy), built before anything is visible.
 
         // Position before showing, so it never appears in the wrong place first.
         PositionNearCursor();
-        if (!IsVisible) Show();
+        bool wasHidden = !IsVisible;
+        if (wasHidden)
+        {
+            Opacity = 0;
+            Show();
+        }
         Activate();
         Win32.SetForegroundWindow(new WindowInteropHelper(this).Handle);
         FocusInput();
         _tick.Start();
         TickRows();
+
+        if (wasHidden)
+        {
+            // A see-through window briefly shows the last picture it drew. Let it draw the current list
+            // while still invisible, then reveal it, so old content never flashes up.
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            await Task.Delay(30);
+            if (visit == _visit) Opacity = 1;
+        }
 
         if (!_unlock.HelloRequired && _unlock.AnythingToOpenSilently)
             await RunUnlock(() => _unlock.UnlockSaved()); // Start-up state: remembered passwords open silently.
@@ -78,10 +96,20 @@ public partial class PickerWindow : Window
 
     public void HidePicker()
     {
+        int visit = ++_visit;
         _tick.Stop();
         foreach (var r in _rows.OfType<EntryRow>()) r.Conceal();
         MasterPassword.Clear();
-        Hide();
+        if (!IsVisible) return;
+        // Fade to nothing first, so the picture the window keeps while hidden is blank, then hide.
+        Opacity = 0;
+        _ = HideWhenBlank(visit);
+    }
+
+    private async Task HideWhenBlank(int visit)
+    {
+        await Task.Delay(40);
+        if (visit == _visit) Hide();
     }
 
     private bool InHelloMode =>
