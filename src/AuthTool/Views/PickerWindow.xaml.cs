@@ -221,14 +221,13 @@ public partial class PickerWindow : Window
         Keyboard.Focus(target);
     }
 
-    // Where the picker was opened, in screen pixels, so height changes keep it attached to the pointer.
-    private Win32.POINT _anchor;
-    private Win32.RECT _anchorWork;
-    private bool _anchored;
+    /// <summary>The picker's height (it never changes while open, so it never moves); smaller on short screens.</summary>
+    private const double PreferredHeight = 640;
 
     /// <summary>
-    /// Places the picker centred under the pointer (or above it near the bottom of the screen).
-    /// Called while the window is still hidden, so the intermediate moves are never seen.
+    /// Places the picker centred under the pointer, or above it when there's more room there. Called while
+    /// the window is still hidden. The picker has a fixed size, so it stays exactly here until it closes,
+    /// however many folders are opened or closed.
     /// </summary>
     private void PositionNearCursor()
     {
@@ -236,54 +235,23 @@ public partial class PickerWindow : Window
         if (!Win32.GetCursorPos(out var pt)) return;
         var info = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
         if (!Win32.GetMonitorInfo(Win32.MonitorFromPoint(pt, Win32.MONITOR_DEFAULTTONEAREST), ref info)) return;
+        var work = info.rcWork;
 
-        // Move onto the right monitor first so WPF applies that monitor's DPI, then measure.
+        // Move onto the right monitor first so WPF applies that monitor's DPI.
         Win32.SetWindowPos(hwnd, IntPtr.Zero, pt.X, pt.Y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
-        UpdateLayout();
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
-        double heightDip = ActualHeight;
-        if (Content is UIElement content)
-        {
-            content.Measure(new Size(Width, double.PositiveInfinity));
-            heightDip = content.DesiredSize.Height;
-        }
 
-        _anchor = pt;
-        _anchorWork = info.rcWork;
-        _anchored = true;
+        // Fit the screen: never taller than the work area (less a small gap).
+        double workHeightDip = (work.Bottom - work.Top) / dpi.DpiScaleY;
+        Height = Math.Min(PreferredHeight, workHeightDip - 16);
+        UpdateLayout();
 
-        // Choose below or above the pointer once, for the tallest the picker can get (the list at its full
-        // height), so opening a folder later never flips it to the other side.
-        double growDip = Results.Visibility == Visibility.Visible ? Math.Max(0, Results.MaxHeight - Results.ActualHeight) : Results.MaxHeight;
-        int tallest = (int)Math.Round((heightDip + growDip) * dpi.DpiScaleY);
-        int roomBelow = info.rcWork.Bottom - (pt.Y + 8), roomAbove = pt.Y - 8 - info.rcWork.Top;
-        _placedAbove = tallest > roomBelow && roomAbove > roomBelow;
-        PlaceAtAnchor((int)Math.Round(Width * dpi.DpiScaleX), (int)Math.Round(heightDip * dpi.DpiScaleY));
-    }
-
-    private bool _placedAbove;
-
-    /// <summary>
-    /// Below the pointer the top edge stays put and the picker grows downward; above it the bottom edge
-    /// stays put and it grows upward. Either way it's kept on screen.
-    /// </summary>
-    private void PlaceAtAnchor(int w, int h)
-    {
-        var work = _anchorWork;
-        int x = Math.Clamp(_anchor.X - w / 2, work.Left, Math.Max(work.Left, work.Right - w));
-        int y = _placedAbove ? _anchor.Y - 8 - h : _anchor.Y + 8;
+        int w = (int)Math.Round(Width * dpi.DpiScaleX), h = (int)Math.Round(Height * dpi.DpiScaleY);
+        int x = Math.Clamp(pt.X - w / 2, work.Left, Math.Max(work.Left, work.Right - w));
+        int roomBelow = work.Bottom - (pt.Y + 8), roomAbove = pt.Y - 8 - work.Top;
+        int y = h <= roomBelow || roomBelow >= roomAbove ? pt.Y + 8 : pt.Y - 8 - h;
         y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - h));
-        Win32.SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, x, y, 0, 0,
-            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
-    }
-
-    /// <summary>The list grows or shrinks (unlocking, searching): keep the picker on screen next to the pointer.</summary>
-    protected override void OnRenderSizeChanged(SizeChangedInfo info)
-    {
-        base.OnRenderSizeChanged(info);
-        if (!_anchored || !IsVisible || !info.HeightChanged) return;
-        if (Win32.GetWindowRect(new WindowInteropHelper(this).Handle, out var r))
-            PlaceAtAnchor(r.Right - r.Left, r.Bottom - r.Top);
+        Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
     // ----- Unlock -----
