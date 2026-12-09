@@ -107,6 +107,51 @@ internal static class Dialogs
         return result;
     }
 
+    /// <summary>A small "working on it" window with the AuthTool icon, a heading, the current step and a moving bar.</summary>
+    public sealed class ProgressWindow
+    {
+        private readonly Window _window;
+        private readonly TextBlock _step;
+
+        internal ProgressWindow(string heading)
+        {
+            _window = NewWindow(null, "AuthTool");
+            _window.Width = 420;
+            _window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            var panel = new StackPanel { Margin = new Thickness(28, 24, 28, 26) };
+            var top = new DockPanel();
+            var icon = new System.Windows.Controls.Image
+            {
+                Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app.ico")),
+                Width = 36, Height = 36, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
+            };
+            DockPanel.SetDock(icon, Dock.Left);
+            top.Children.Add(icon);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = heading, Style = Style("H1"), FontSize = 18 });
+            _step = new TextBlock { Style = Style("Muted"), Margin = new Thickness(0, 2, 0, 0) };
+            text.Children.Add(_step);
+            top.Children.Add(text);
+            panel.Children.Add(top);
+            panel.Children.Add(new ProgressBar
+            {
+                IsIndeterminate = true,
+                Height = 4,
+                Margin = new Thickness(0, 18, 0, 0),
+                BorderThickness = new Thickness(0),
+                Foreground = (System.Windows.Media.Brush)Application.Current.FindResource("Accent"),
+                Background = (System.Windows.Media.Brush)Application.Current.FindResource("Soft"),
+            });
+            _window.Content = panel;
+            _window.Show();
+        }
+
+        public void Step(string text) => _step.Text = text;
+        public void Close() => _window.Close();
+    }
+
+    public static ProgressWindow Progress(string heading) => new(heading);
+
     private static Window NewWindow(Window? owner, string title)
     {
         var w = new Window

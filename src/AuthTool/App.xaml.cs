@@ -41,11 +41,10 @@ public partial class App : Application
         if (e.Args.Contains(Installer.UninstallArg, StringComparer.OrdinalIgnoreCase)) { RunUninstall(); Shutdown(); return; }
         if (e.Args.Contains(Installer.InstallArg, StringComparer.OrdinalIgnoreCase))
         {
-            RunInstall(update: e.Args.Contains("--update", StringComparer.OrdinalIgnoreCase));
-            Shutdown();
+            _ = RunInstallAsync(update: e.Args.Contains("--update", StringComparer.OrdinalIgnoreCase)); // Exits when done.
             return;
         }
-        if (OfferInstall(e.Args)) { Shutdown(); return; }
+        if (OfferInstall(e.Args)) return; // Installing (exits when done) or cancelled.
 
         _instanceMutex = new Mutex(true, @"Local\" + InstanceName, out bool first);
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + InstanceName + "-Show");
@@ -150,8 +149,8 @@ public partial class App : Application
     // ----- Install, update, uninstall -----
 
     /// <summary>
-    /// Run from a downloaded AuthTool.exe: offer to install it for this Windows user. Returns true when
-    /// the installed copy has been started and this one should exit.
+    /// Run from a downloaded AuthTool.exe: offer to install it for this Windows user (or replace the installed
+    /// copy). Returns true when this copy is installing or was cancelled, so it won't start as the tray app.
     /// </summary>
     private bool OfferInstall(string[] args)
     {
@@ -161,33 +160,46 @@ public partial class App : Application
         int answer = Installer.IsInstalled
             ? Dialogs.Ask(null, "AuthTool is already installed",
                 $"Replace the installed copy with this one (version {Installer.CurrentVersionText})? Your settings and 2FA codes stay as they are.",
-                "Replace", "Just run this copy", "Cancel")
+                "Replace", "Cancel")
             : Dialogs.Ask(null, "Install AuthTool?",
                 "It installs for your Windows account only (no administrator rights), adds a Start-menu shortcut and " +
                 "starts when you sign in. Uninstall it any time from Settings > Apps.",
-                "Install", "Just run it", "Cancel");
-        if (answer == 1) return false;
-        if (answer != 0) return true;
-        return RunInstall(update: false);
+                "Install", "Cancel");
+        if (answer == 0) _ = RunInstallAsync(update: false);
+        else Shutdown();
+        return true;
     }
 
-    /// <summary>Installs this exe (closing a running AuthTool first) and starts the installed copy.</summary>
-    private static bool RunInstall(bool update)
+    /// <summary>
+    /// Installs this exe (closing a running AuthTool first), showing progress, then starts the installed copy
+    /// and exits. A fresh install opens Settings; an update says so once.
+    /// </summary>
+    private async Task RunInstallAsync(bool update)
     {
+        ThemeManager.Apply(AppSettings.Load().Theme);
+        var progress = Dialogs.Progress(update ? "Updating AuthTool" : "Installing AuthTool");
         try
         {
+            progress.Step("Closing AuthTool if it's running…");
             AskRunningCopyToExit();
+            progress.Step("Copying AuthTool and adding the Start-menu shortcut…");
             var settings = AppSettings.Load();
-            Installer.Install(settings.StartWithWindows);
-            WaitForRunningCopyToExit();
-            // A fresh install opens Settings so the sources can be set up; an update says so once.
+            await Task.Run(() => Installer.Install(settings.StartWithWindows));
+            progress.Step("Finishing…");
+            await Task.Run(WaitForRunningCopyToExit);
+            progress.Step("Starting AuthTool…");
             Installer.LaunchInstalled(update ? "--updated" : Installer.IsFirstInstallLaunch ? Installer.SetupArg : "");
-            return true;
+            await Task.Delay(1200); // Leave the window up until the new copy appears.
         }
         catch (Exception ex)
         {
-            Dialogs.Ask(null, "AuthTool couldn't be installed", ex.Message, "OK");
-            return true;
+            progress.Close();
+            Dialogs.Ask(null, update ? "AuthTool couldn't be updated" : "AuthTool couldn't be installed", ex.Message, "OK");
+        }
+        finally
+        {
+            progress.Close();
+            Shutdown();
         }
     }
 
