@@ -30,7 +30,7 @@ click: the password or the current 2FA code goes to the clipboard.
 
 ## How unlocking works
 
-1. The first time a database opens, you type its master password. One password is tried on every
+1. Type each master password once: in Settings (each database has a box that tests and saves it), or in the popup the first time it opens. One password is tried on every
    locked database, so databases that share a password open together.
 2. With **Remember master passwords** on (the default), the password is saved encrypted with Windows
    DPAPI for your Windows account (`%AppData%\AuthTool\credentials.dat`). After that the databases open

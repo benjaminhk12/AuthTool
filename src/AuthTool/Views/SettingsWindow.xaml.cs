@@ -16,20 +16,25 @@ public partial class SettingsWindow : Window
     private readonly AppSettings _settings;
     private readonly ObservableCollection<DbRow> _rows = [];
     private readonly Action _forgetPasswords;
+    private readonly Func<DatabaseConfig, string, Task<string?>> _testPassword;
+    private readonly Func<string, bool> _hasSavedPassword;
     private readonly string _originalTheme;
     private bool _loaded;
 
     /// <summary>The edited settings, set when the user saves.</summary>
     public AppSettings? Result { get; private set; }
 
-    internal SettingsWindow(AppSettings current, bool firstRun, Action forgetPasswords)
+    internal SettingsWindow(AppSettings current, bool firstRun, Action forgetPasswords,
+        Func<DatabaseConfig, string, Task<string?>> testPassword, Func<string, bool> hasSavedPassword)
     {
         InitializeComponent();
         ThemeManager.ApplyTitleBar(this);
         _settings = current.Clone();
         _forgetPasswords = forgetPasswords;
+        _testPassword = testPassword;
+        _hasSavedPassword = hasSavedPassword;
         _originalTheme = current.Theme;
-        foreach (var d in _settings.Databases) _rows.Add(new DbRow(d));
+        foreach (var d in _settings.Databases) _rows.Add(NewRow(d));
         DbList.ItemsSource = _rows;
 
         HotkeyBox.Text = _settings.Hotkey;
@@ -44,7 +49,7 @@ public partial class SettingsWindow : Window
 
         if (firstRun && _rows.Count == 0)
         {
-            foreach (var d in KeePassConfigReader.FindDatabases()) _rows.Add(new DbRow(d));
+            foreach (var d in KeePassConfigReader.FindDatabases()) _rows.Add(NewRow(d));
             FirstRunNote.Text = _rows.Count > 0
                 ? $"Found {_rows.Count} database(s) from KeePass. Remove any you don't want, then Save."
                 : "Add the .kdbx files you want in the picker, then Save.";
@@ -73,8 +78,57 @@ public partial class SettingsWindow : Window
     {
         if (_rows.Any(r => string.Equals(Path.GetFullPath(r.Config.Path), Path.GetFullPath(c.Path), StringComparison.OrdinalIgnoreCase)))
             return false;
-        _rows.Add(new DbRow(c));
+        _rows.Add(NewRow(c));
         return true;
+    }
+
+    private DbRow NewRow(DatabaseConfig c) => new(c) { Saved = c.UsePassword && _hasSavedPassword(c.Path) };
+
+    private async void OnTestPasswordClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } r) return;
+        var box = FindPasswordBox((DependencyObject)sender);
+        if (box != null) await TestPassword(r, box);
+    }
+
+    private async void OnDbPasswordKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not PasswordBox box || box.Tag is not DbRow r) return;
+        e.Handled = true;
+        await TestPassword(r, box);
+    }
+
+    private async Task TestPassword(DbRow r, PasswordBox box)
+    {
+        if (box.Password.Length == 0 && r.Config.UsePassword) { r.SetStatus("Type the master password first.", false); return; }
+        string pw = box.Password;
+        r.Testing = true;
+        r.SetStatus("Checking…", null);
+        string? error = await _testPassword(r.Config, pw);
+        r.Testing = false;
+        if (error == null)
+        {
+            box.Clear();
+            r.Saved = true;
+            r.SetStatus(null, true);
+        }
+        else
+        {
+            r.SetStatus(error, false);
+            box.SelectAll();
+            box.Focus();
+        }
+    }
+
+    private void OnChangePasswordClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } r) { r.Saved = false; r.SetStatus(null, null); }
+    }
+
+    private static PasswordBox? FindPasswordBox(DependencyObject from)
+    {
+        if (System.Windows.Media.VisualTreeHelper.GetParent(from) is not Panel panel) return null;
+        return panel.Children.OfType<PasswordBox>().FirstOrDefault();
     }
 
     private static DbRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as DbRow;
@@ -179,6 +233,28 @@ public partial class SettingsWindow : Window
         public string Path => Config.Path;
 
         public bool Editing { get => _editing; set { _editing = value; Changed(); } }
+
+        private bool _saved, _testing;
+        private string? _status;
+        private bool? _statusOk;
+        public bool Saved { get => _saved; set { _saved = value; Changed(); } }
+        public bool Testing { get => _testing; set { _testing = value; Changed(); } }
+        public bool NotTesting => !_testing;
+        public string TestLabel => _testing ? "Checking…" : "Test and save";
+        public Visibility PasswordEntryVisibility => Config.UsePassword && !_saved ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ChangeLinkVisibility => Config.UsePassword && _saved ? Visibility.Visible : Visibility.Collapsed;
+
+        public void SetStatus(string? text, bool? ok) { _status = text; _statusOk = ok; Changed(); }
+
+        public string PasswordStatus => _status ?? (!Config.UsePassword
+            ? "No master password needed."
+            : _saved ? "Master password saved. Opens without asking." : "Enter the master password to open it without asking later.");
+        public string PasswordStatusIcon => (_statusOk ?? (_saved || !Config.UsePassword ? true : (bool?)null)) switch
+        {
+            true => "\uE73E", false => "\uE783", _ => "\uE946",
+        };
+        public object PasswordStatusBrush => Application.Current.FindResource(
+            (_statusOk ?? (_saved || !Config.UsePassword ? true : (bool?)null)) switch { true => "Success", false => "Danger", _ => "TextMuted" });
         public Visibility EditorVisibility => _editing ? Visibility.Visible : Visibility.Collapsed;
         public string EditLabel => _editing ? "Done" : "Edit";
 

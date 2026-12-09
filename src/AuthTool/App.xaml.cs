@@ -142,21 +142,61 @@ public partial class App : Application
         _hotkey?.Unregister(); // So the shortcut box can capture the current shortcut.
         try
         {
-            var w = new SettingsWindow(_settings, firstRun, () => _unlock.Store.Clear());
+            var w = new SettingsWindow(_settings, firstRun, () => _unlock.Store.Clear(), TestAndRememberPassword,
+                path => _unlock.Store.Has(path));
             if (w.ShowDialog() == true && w.Result is { } updated)
             {
                 bool dbChanged = System.Text.Json.JsonSerializer.Serialize(updated.Databases)
                               != System.Text.Json.JsonSerializer.Serialize(_settings.Databases);
                 _settings = updated;
                 _settings.Save();
+                bool wasHelloRequired = _unlock.HelloRequired;
                 ApplySettings(reconfigureDatabases: dbChanged);
                 ThemeManager.Apply(_settings.Theme);
+                UnlockAfterSettings(silentAll: dbChanged && !wasHelloRequired);
                 if (firstRun) _tray?.ShowBalloon($"Ready. Press {_settings.Hotkey} to open the picker.");
                 return;
             }
         }
         finally { _settingsOpen = false; }
+        _pendingPasswords.Clear();
         ApplySettings(reconfigureDatabases: false); // Re-register the shortcut.
+    }
+
+    // Passwords tested in Settings: used once to open the database when Settings is saved, then dropped.
+    private readonly Dictionary<string, string> _pendingPasswords = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Checks a master password from Settings against the file; saves it if it works. Returns an error or null.</summary>
+    private async Task<string?> TestAndRememberPassword(DatabaseConfig config, string password)
+    {
+        var probe = new VaultDatabase(config);
+        bool ok = await Task.Run(() => probe.TryUnlock(password));
+        string? error = ok ? null : probe.LastError;
+        probe.Dispose();
+        if (!ok) return error ?? "Couldn't open the database.";
+
+        if (_settings.RememberPasswords && config.UsePassword) _unlock.Store.Save(config.Path, password);
+        _pendingPasswords[config.Path] = password; // Opens it as soon as Settings is saved.
+
+        // If this database is already configured and locked, open it now.
+        var live = _vault.Databases.FirstOrDefault(d => string.Equals(d.Config.Path, config.Path, StringComparison.OrdinalIgnoreCase));
+        if (live is { IsUnlocked: false }) _ = Task.Run(() => live.TryUnlock(password));
+        return null;
+    }
+
+    private void UnlockAfterSettings(bool silentAll)
+    {
+        var pending = new Dictionary<string, string>(_pendingPasswords, StringComparer.OrdinalIgnoreCase);
+        _pendingPasswords.Clear();
+        var store = _unlock.Store;
+        Task.Run(() =>
+        {
+            foreach (var d in _vault.Locked.ToList())
+            {
+                if (pending.TryGetValue(d.Config.Path, out var pw)) d.TryUnlock(pw);
+                else if (silentAll && (!d.Config.UsePassword || store.Has(d.Config.Path))) d.TryUnlock(d.Config.UsePassword ? store.Load(d.Config.Path) : null);
+            }
+        });
     }
 
     private void OpenImport()

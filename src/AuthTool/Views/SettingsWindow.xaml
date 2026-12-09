@@ -47,6 +47,25 @@
                                                             AutomationProperties.Name="Remove database"/>
                                                 </StackPanel>
                                             </Grid>
+                                            <!-- Master password -->
+                                            <Grid Margin="50,10,0,0" Visibility="{Binding PasswordEntryVisibility}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <PasswordBox Style="{StaticResource PasswordField}" FontSize="13.5" Padding="10,6" KeyDown="OnDbPasswordKeyDown"
+                                                             AutomationProperties.Name="Master password" Tag="{Binding}"/>
+                                                <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="{Binding TestLabel}" Padding="14,7" Margin="8,0,0,0"
+                                                        Click="OnTestPasswordClick" IsEnabled="{Binding NotTesting}"/>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="50,8,0,0">
+                                                <TextBlock Text="{Binding PasswordStatusIcon}" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"
+                                                           Foreground="{Binding PasswordStatusBrush}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding PasswordStatus}" FontSize="12" Foreground="{Binding PasswordStatusBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                <TextBlock FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding ChangeLinkVisibility}">
+                                                    <Hyperlink Click="OnChangePasswordClick" Foreground="{DynamicResource Accent}">Change</Hyperlink>
+                                                </TextBlock>
+                                            </StackPanel>
                                             <!-- Inline editor -->
                                             <Grid Margin="50,12,0,0" Visibility="{Binding EditorVisibility}">
                                                 <Grid.ColumnDefinitions>
