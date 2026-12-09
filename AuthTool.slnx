@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AuthTool.Core/AuthTool.Core.csproj" />
+    <Project Path="src/KeePassLib/KeePassLib.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AuthTool.Tests/AuthTool.Tests.csproj" />
+  </Folder>
+</Solution>
