@@ -1,0 +1,92 @@
+<Window x:Class="AuthTool.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AuthTool settings" Width="720" Height="600" MinWidth="600" MinHeight="480"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
+        Background="{StaticResource Surface}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="KeePass databases" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="FirstRunNote" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,8"
+                       Text="Add the .kdbx files you want in the picker. Nothing secret is stored in these settings; you unlock each database with its master password."/>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <ListView x:Name="DbList" SelectionChanged="OnDbSelectionChanged" BorderBrush="{StaticResource Border}">
+                <ListView.View>
+                    <GridView>
+                        <GridViewColumn Header="Name" Width="130" DisplayMemberBinding="{Binding Name}"/>
+                        <GridViewColumn Header="File" Width="300" DisplayMemberBinding="{Binding Path}"/>
+                        <GridViewColumn Header="Unlocks with" Width="150" DisplayMemberBinding="{Binding KeyDescription}"/>
+                    </GridView>
+                </ListView.View>
+            </ListView>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0" Width="150">
+                <Button Content="Add .kdbx file…" Click="OnAddClick" Margin="0,0,0,6" Padding="8,4"/>
+                <Button Content="Find from KeePass" Click="OnFindClick" Margin="0,0,0,6" Padding="8,4"
+                        ToolTip="Adds the databases KeePass opened recently, with their key files"/>
+                <Button x:Name="RemoveButton" Content="Remove" Click="OnRemoveClick" Margin="0,0,0,16" Padding="8,4"/>
+                <StackPanel x:Name="DbDetails">
+                    <TextBlock Text="Display name" Foreground="{StaticResource TextMuted}"/>
+                    <TextBox x:Name="DbName" Margin="0,2,0,8" TextChanged="OnDbDetailChanged"/>
+                    <CheckBox x:Name="DbUsesPassword" Content="Master password" Margin="0,0,0,4" Click="OnDbDetailChanged"/>
+                    <CheckBox x:Name="DbUsesWindows" Content="Windows account" Margin="0,0,0,4" Click="OnDbDetailChanged"/>
+                    <TextBlock Text="Key file" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="DbKeyFile" TextTrimming="CharacterEllipsis" Margin="0,2,0,4"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Choose…" Click="OnKeyFileClick" Padding="8,2"/>
+                        <Button Content="None" Click="OnClearKeyFileClick" Padding="8,2" Margin="6,0,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="Behaviour" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,8"/>
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Open picker with" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBox x:Name="HotkeyBox" Width="160" IsReadOnly="True" PreviewKeyDown="OnHotkeyKeyDown" Padding="4,3"
+                         ToolTip="Click here, then press the shortcut you want"/>
+                <TextBlock Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="260"
+                           Text="Click the box and press a shortcut. Set the same keys on your mouse button in Logi Options+."/>
+            </StackPanel>
+            <TextBlock Grid.Row="1" Text="Clear clipboard after (seconds)" VerticalAlignment="Center"/>
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ClearSeconds" Width="60" HorizontalAlignment="Left" Margin="0,0,0,6" Padding="4,3"
+                     ToolTip="0 = never"/>
+            <TextBlock Grid.Row="2" Text="Lock after idle (minutes)" VerticalAlignment="Center"/>
+            <TextBox Grid.Row="2" Grid.Column="1" x:Name="LockMinutes" Width="60" HorizontalAlignment="Left" Margin="0,0,0,6" Padding="4,3"
+                     ToolTip="0 = never"/>
+            <CheckBox Grid.Row="3" Grid.Column="1" x:Name="LockOnWindowsLock" Content="Lock when Windows locks or sleeps" Margin="0,0,0,6"/>
+            <CheckBox Grid.Row="4" Grid.Column="1" x:Name="StartWithWindows" Content="Start when I sign in to Windows"/>
+        </Grid>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+            <Button Content="Cancel" IsCancel="True" Padding="14,6" Margin="0,0,8,0"/>
+            <Button Content="Save" Style="{StaticResource PrimaryButton}" Click="OnSaveClick" IsDefault="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

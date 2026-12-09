@@ -1,0 +1,116 @@
+<Window x:Class="AuthTool.Views.ImportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add 2FA codes to KeePass" Width="900" Height="680" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
+        Background="{StaticResource Surface}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10">
+            Bring in codes from an export, or add one by hand. Check each code against your phone before saving.
+            <LineBreak/>Google Authenticator: Menu → Transfer accounts → Export, then scan the QR code(s).
+            Chrome Authenticator extension: Settings → Backup → download the file, or show the QR code on screen and use Scan screen.
+            Microsoft Authenticator can't export: on each site, set up a new authenticator, choose "enter key manually", and paste the key below.
+        </TextBlock>
+
+        <!-- Sources -->
+        <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button Content="Scan screen for QR codes" Click="OnScanScreenClick" Padding="10,5" Margin="0,0,8,0"/>
+            <Button Content="Open image or backup file…" Click="OnOpenFileClick" Padding="10,5" Margin="0,0,8,0"/>
+            <Button Content="Paste from clipboard" Click="OnPasteClick" Padding="10,5" Margin="0,0,8,0"
+                    ToolTip="Pastes a copied QR image, otpauth:// links, or backup text"/>
+        </WrapPanel>
+
+        <!-- Manual -->
+        <Border Grid.Row="2" Background="{StaticResource SurfaceAlt}" CornerRadius="6" Padding="10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.5*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Text="Service" Foreground="{StaticResource TextMuted}"/>
+                    <TextBox x:Name="ManualIssuer" Padding="4,3"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                    <TextBlock Text="Account (optional)" Foreground="{StaticResource TextMuted}"/>
+                    <TextBox x:Name="ManualAccount" Padding="4,3"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                    <TextBlock Text="Secret key or otpauth:// link" Foreground="{StaticResource TextMuted}"/>
+                    <TextBox x:Name="ManualSecret" Padding="4,3" FontFamily="Consolas"/>
+                </StackPanel>
+                <Button Grid.Column="3" Content="Add" Click="OnManualAddClick" VerticalAlignment="Bottom" Padding="14,4"/>
+            </Grid>
+        </Border>
+
+        <!-- Found accounts -->
+        <DataGrid Grid.Row="3" x:Name="Grid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="True"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderBrush="{StaticResource Border}"
+                  RowHeight="30" SelectionMode="Extended">
+            <DataGrid.Columns>
+                <DataGridCheckBoxColumn Header="Save" Binding="{Binding Include, UpdateSourceTrigger=PropertyChanged}" Width="44"/>
+                <DataGridTextColumn Header="Service" Binding="{Binding Issuer, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                <DataGridTextColumn Header="Account" Binding="{Binding Account, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                <DataGridTextColumn Header="Code now" Binding="{Binding Code}" IsReadOnly="True" Width="90">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontFamily" Value="Consolas"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTemplateColumn Header="Save to" Width="1.6*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, UpdateSourceTrigger=PropertyChanged}"
+                                      DisplayMemberPath="Label" BorderThickness="0" Background="Transparent"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="" Binding="{Binding Note}" IsReadOnly="True" Width="1.1*">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource TextMuted}"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <TextBlock Grid.Row="4" x:Name="Messages" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource TextMuted}" MaxHeight="80"/>
+
+        <Grid Grid.Row="5" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,12,0">
+                <TextBlock Text="Database" Foreground="{StaticResource TextMuted}"/>
+                <ComboBox x:Name="DbPicker" Width="180" DisplayMemberPath="Config.Name" SelectionChanged="OnDbChanged"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="Group for new entries" Foreground="{StaticResource TextMuted}"/>
+                <ComboBox x:Name="GroupPicker" Width="220" DisplayMemberPath="Path"/>
+            </StackPanel>
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Bottom">
+                <Button Content="Close" IsCancel="True" Padding="14,6" Margin="0,0,8,0"/>
+                <Button x:Name="SaveButton" Content="Save to KeePass" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

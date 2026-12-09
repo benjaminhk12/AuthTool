@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/AuthTool.Core/AuthTool.Core.csproj" />
+    <Project Path="src/AuthTool/AuthTool.csproj" />
     <Project Path="src/KeePassLib/KeePassLib.csproj" />
   </Folder>
   <Folder Name="/tests/">
