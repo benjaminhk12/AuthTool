@@ -1,4 +1,3 @@
-using AuthTool.Core.Otp;
 using KeePassLib;
 using KeePassLib.Interfaces;
 using KeePassLib.Keys;
@@ -8,7 +7,7 @@ using KeePassLib.Serialization;
 namespace AuthTool.Core.Vault;
 
 /// <summary>One KeePass database: locked, or open in memory with its key.</summary>
-public sealed class VaultDatabase : IDisposable
+public sealed class VaultDatabase : IEntrySource, IDisposable
 {
     private readonly object _gate = new();
     private PwDatabase? _db;
@@ -17,6 +16,8 @@ public sealed class VaultDatabase : IDisposable
     public VaultDatabase(DatabaseConfig config) => Config = config;
 
     public DatabaseConfig Config { get; }
+    public string SourceKey => Config.Path;
+    public string Name => Config.Name;
     public bool IsUnlocked { get { lock (_gate) return _db != null; } }
     public string? LastError { get; private set; }
     public IReadOnlyList<VaultEntry> Entries { get; private set; } = [];
@@ -96,63 +97,6 @@ public sealed class VaultDatabase : IDisposable
         }
     }
 
-    public IReadOnlyList<(PwUuid Uuid, string Path)> GetGroups()
-    {
-        lock (_gate)
-        {
-            if (_db == null) return [];
-            var list = new List<(PwUuid, string)> { (_db.RootGroup.Uuid, _db.RootGroup.Name) };
-            foreach (var g in _db.RootGroup.GetGroups(true))
-            {
-                if (IsRecycleBin(_db, g)) continue;
-                list.Add((g.Uuid, g.GetFullPath(" / ", true)));
-            }
-            return list;
-        }
-    }
-
-    /// <summary>
-    /// Adds imported 2FA accounts, then saves the file. Each item either targets an existing
-    /// entry (its TOTP fields are set) or creates a new entry in the given group.
-    /// </summary>
-    public void SaveOtpImport(IEnumerable<OtpImportItem> items, PwUuid groupForNew)
-    {
-        lock (_gate)
-        {
-            if (_db == null) throw new InvalidOperationException("The database is locked.");
-            var group = _db.RootGroup.Uuid.Equals(groupForNew)
-                ? _db.RootGroup
-                : _db.RootGroup.FindGroup(groupForNew, true) ?? _db.RootGroup;
-
-            foreach (var item in items)
-            {
-                if (item.ExistingEntry != null)
-                {
-                    var e = _db.RootGroup.FindEntry(item.ExistingEntry, true)
-                        ?? throw new InvalidOperationException($"Entry for {item.Settings.DisplayName} no longer exists.");
-                    e.CreateBackup(_db);
-                    KeePassOtpFields.Write(e, item.Settings);
-                    e.Touch(true, false);
-                }
-                else
-                {
-                    var e = new PwEntry(true, true);
-                    string title = item.Title is { Length: > 0 } t ? t
-                        : item.Settings.Issuer.Length > 0 ? item.Settings.Issuer : item.Settings.Account;
-                    e.Strings.Set(PwDefs.TitleField, new ProtectedString(_db.MemoryProtection.ProtectTitle, title));
-                    e.Strings.Set(PwDefs.UserNameField, new ProtectedString(_db.MemoryProtection.ProtectUserName, item.Settings.Account));
-                    KeePassOtpFields.Write(e, item.Settings);
-                    group.AddEntry(e, true);
-                }
-            }
-
-            _db.Modified = true;
-            _db.Save(new NullStatusLogger());
-            Entries = BuildEntries(_db);
-        }
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
     private CompositeKey BuildKey(string? password)
     {
         var key = new CompositeKey();
@@ -182,18 +126,19 @@ public sealed class VaultDatabase : IDisposable
             string title = e.Strings.ReadSafe(PwDefs.TitleField);
             string user = FieldReferences.Resolve(e.Strings.ReadSafe(PwDefs.UserNameField), db);
             bool hasPassword = !e.Strings.GetSafe(PwDefs.PasswordField).IsEmpty;
-            var otp = KeePassOtpFields.Read(e);
+            var otp = KeePassOtpFields.Read(e); // Codes already in KeePass are shown; AuthTool never writes codes to KeePass.
             if (!hasPassword && otp == null) continue; // Nothing to copy.
 
             list.Add(new VaultEntry
             {
-                Database = this,
+                Source = this,
                 Uuid = e.Uuid,
                 Title = title.Length > 0 ? title : "(untitled)",
                 UserName = user,
                 Url = e.Strings.ReadSafe(PwDefs.UrlField),
                 GroupPath = e.ParentGroup == null || e.ParentGroup == db.RootGroup
                     ? "" : e.ParentGroup.GetFullPath(" / ", false),
+                GroupNames = GroupChain(db, e.ParentGroup),
                 HasPassword = hasPassword,
                 GroupOrder = e.ParentGroup != null && groupOrder.TryGetValue(e.ParentGroup.Uuid, out int order) ? order : 0,
                 Otp = otp is null ? null : otp with
@@ -204,6 +149,14 @@ public sealed class VaultDatabase : IDisposable
             });
         }
         return list;
+    }
+
+    private static List<string> GroupChain(PwDatabase db, PwGroup? g)
+    {
+        var names = new List<string>();
+        for (var cur = g; cur != null && cur != db.RootGroup; cur = cur.ParentGroup) names.Add(cur.Name);
+        names.Reverse();
+        return names;
     }
 
     private static bool IsRecycleBin(PwDatabase db, PwGroup g) =>
@@ -227,4 +180,3 @@ public sealed class VaultDatabase : IDisposable
     public void Dispose() => Lock();
 }
 
-public sealed record OtpImportItem(OtpSettings Settings, PwUuid? ExistingEntry, string? Title = null);

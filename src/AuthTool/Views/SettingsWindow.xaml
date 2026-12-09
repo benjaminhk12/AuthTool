@@ -14,8 +14,8 @@
                 <TextBlock x:Name="FirstRunNote" Style="{StaticResource Muted}" Margin="0,4,0,0"
                            Text="Master passwords are never stored in these settings. If you choose to remember them, they're encrypted to your Windows account."/>
 
-                <!-- Databases -->
-                <TextBlock Text="DATABASES" Style="{StaticResource SectionLabel}"/>
+                <!-- Sources: KeePass databases and AuthTool's own 2FA codes -->
+                <TextBlock Text="SOURCES" Style="{StaticResource SectionLabel}"/>
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <ItemsControl x:Name="DbList">
@@ -31,15 +31,17 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSoft}">
-                                                    <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}"
+                                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
                                                 <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                                    <TextBlock>
+                                                        <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="{Binding Summary, Mode=OneWay}" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                                    </TextBlock>
                                                     <TextBlock Text="{Binding Path}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
-                                                <Border Grid.Column="2" CornerRadius="999" Background="{DynamicResource AccentSoft}" Padding="9,3" VerticalAlignment="Center" Margin="0,0,10,0">
-                                                    <TextBlock Text="{Binding KeyDescription}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}"/>
+                                                <Border Grid.Column="2" Height="22" CornerRadius="11" Background="{DynamicResource AccentSoft}" Padding="9,0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding KeyDescription}" FontSize="11.5" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}"/>
                                                 </Border>
                                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
                                                     <Button Style="{StaticResource GhostButton}" Content="{Binding EditLabel}" Click="OnEditDbClick" Padding="12,5"/>
@@ -98,10 +100,48 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <!-- AuthTool's own 2FA codes: shown once there are any -->
+                        <Border x:Name="TwoFactorRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,12" Visibility="Collapsed">
+                            <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSoft}">
+                                    <TextBlock Text="&#xE8D7;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                                    <TextBlock>
+                                        <Run Text="2FA codes" FontWeight="SemiBold"/><Run x:Name="TwoFactorSummary" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                    </TextBlock>
+                                    <TextBlock x:Name="TwoFactorPath" Style="{StaticResource Muted}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <Border Grid.Column="2" Height="22" CornerRadius="11" Background="{DynamicResource AccentSoft}" Padding="9,0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="Windows account" FontSize="11.5" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}"/>
+                                </Border>
+                                <Button Grid.Column="3" Style="{StaticResource GhostButton}" Content="Add codes" Click="OnAddCodesClick" Padding="12,5"/>
+                            </Grid>
+                            <!-- Backup status, with the backup and restore links -->
+                            <StackPanel Orientation="Horizontal" Margin="50,8,0,0">
+                                <TextBlock x:Name="TwoFactorBackupIcon" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="TwoFactorBackupStatus" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"
+                                           ToolTip="Save a password-protected copy that any PC can restore">
+                                    <Hyperlink Click="OnBackupClick" Foreground="{DynamicResource Accent}">Back up</Hyperlink>
+                                </TextBlock>
+                                <TextBlock FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="Bring codes back from a backup file">
+                                    <Hyperlink Click="OnRestoreClick" Foreground="{DynamicResource Accent}">Restore</Hyperlink>
+                                </TextBlock>
+                            </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <StackPanel Orientation="Horizontal" Margin="16,12">
-                            <Button Style="{StaticResource SoftButton}" Content="+  Add .kdbx file" Click="OnAddClick" Margin="0,0,8,0"/>
-                            <Button Style="{StaticResource SoftButton}" Content="Find from KeePass" Click="OnFindClick"
-                                    ToolTip="Adds the databases KeePass opened recently, with their key files"/>
+                            <Button Style="{StaticResource SoftButton}" Content="+  Add" Click="OnAddMenuClick"
+                                    ToolTip="Add a KeePass database or 2FA codes" AutomationProperties.Name="Add"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -116,10 +156,10 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="Open picker" FontWeight="SemiBold"/>
-                            <TextBlock Style="{StaticResource Muted}" Text="Click the box and press the keys you want. Set the same keys on your MX Master thumb button in Logi Options+."/>
+                            <TextBlock Style="{StaticResource Muted}" Text="Click the box and press the keys you want to use."/>
                         </StackPanel>
                         <TextBox Grid.Column="1" x:Name="HotkeyBox" Style="{StaticResource Field}" Width="170" IsReadOnly="True" Margin="16,0,0,0"
-                                 PreviewKeyDown="OnHotkeyKeyDown" FontWeight="SemiBold" HorizontalContentAlignment="Center"
+                                 PreviewKeyDown="OnHotkeyKeyDown" GotKeyboardFocus="OnHotkeyFocus" LostKeyboardFocus="OnHotkeyFocus" FontWeight="SemiBold" HorizontalContentAlignment="Center"
                                  AutomationProperties.Name="Shortcut"/>
                     </Grid>
                 </Border>
@@ -202,6 +242,22 @@
                         </Border>
                     </Grid>
                 </Border>
+
+                <!-- Updates -->
+                <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}"/>
+                <Border Style="{StaticResource Card}" Padding="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Check for updates automatically" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Muted}" x:Name="VersionText"/>
+                            <TextBlock Style="{StaticResource Muted}" Text="New versions come from GitHub. You're asked before anything installs."/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Check now" Click="OnCheckNowClick" Padding="12,5"
+                                Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="2" x:Name="CheckForUpdates" Style="{StaticResource Switch}" AutomationProperties.Name="Check for updates automatically"/>
+                    </Grid>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 
@@ -209,7 +265,7 @@
             <Grid>
                 <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Danger}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,220,0"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="Cancel" IsCancel="True" Style="{StaticResource GhostButton}" Margin="0,0,8,0"/>
+                    <Button Content="Cancel" IsCancel="True" Click="OnCancelClick" Style="{StaticResource GhostButton}" Margin="0,0,8,0"/>
                     <Button Content="Save" Style="{StaticResource PrimaryButton}" Click="OnSaveClick" IsDefault="True"/>
                 </StackPanel>
             </Grid>

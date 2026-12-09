@@ -17,13 +17,31 @@ public sealed class AppSettings
     public bool RememberPasswords { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
 
-    /// <summary>Folders collapsed in the picker, as "database path|group path".</summary>
-    public List<string> CollapsedFolders { get; set; } = [];
+    /// <summary>Check GitHub for a newer AuthTool once a day.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>A newer version the user chose to skip.</summary>
+    public string? SkippedVersion { get; set; }
+
+    /// <summary>
+    /// Folders the user opened in the picker, as "source|folder path" ("source|" for a whole database or
+    /// the 2FA codes). Everything else starts collapsed.
+    /// </summary>
+    public List<string> ExpandedFolders { get; set; } = [];
 
     /// <summary>System, Light or Dark.</summary>
     public string Theme { get; set; } = "System";
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AuthTool");
+    /// <summary>
+    /// %AppData%\AuthTool, or the folder in AUTHTOOL_DATA_DIR (used for demos and screenshots, so they never
+    /// touch real data).
+    /// </summary>
+    public static string Folder => Environment.GetEnvironmentVariable("AUTHTOOL_DATA_DIR") is { Length: > 0 } dir
+        ? dir
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AuthTool");
+
+    /// <summary>True when running on a separate data folder (a demo), which also runs beside the real AuthTool.</summary>
+    public static bool IsDemo => Environment.GetEnvironmentVariable("AUTHTOOL_DATA_DIR") is { Length: > 0 };
     public static string FilePath => Path.Combine(Folder, "settings.json");
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

@@ -15,9 +15,10 @@ public sealed class EntryRow : INotifyPropertyChanged
     private string _code = "";
     private int _remaining;
 
-    public EntryRow(VaultEntry entry)
+    public EntryRow(VaultEntry entry, int depth = 0)
     {
         Entry = entry;
+        Indent = new System.Windows.Thickness(depth * FolderRow.IndentStep, 0, 0, 0);
         int hue = 0;
         foreach (char c in entry.Title) hue = (hue * 31 + c) % 360;
         AvatarBackground = new SolidColorBrush(ThemeManager.IsDark ? Hsl(hue, 0.38, 0.24) : Hsl(hue, 0.80, 0.93));
@@ -25,6 +26,9 @@ public sealed class EntryRow : INotifyPropertyChanged
     }
 
     public VaultEntry Entry { get; }
+
+    /// <summary>Indentation under its folder heading.</summary>
+    public System.Windows.Thickness Indent { get; }
     public string Title => Entry.Title;
     public string Subtitle => Entry.Subtitle;
     public bool HasPassword => Entry.HasPassword;
@@ -105,14 +109,16 @@ public sealed class EntryRow : INotifyPropertyChanged
     private void OnChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-/// <summary>A KeePass folder heading in the picker list. Click to collapse or expand.</summary>
-public sealed class FolderRow(string key, string database, string path, int count, bool collapsed)
+/// <summary>A source (database, 2FA codes) or KeePass folder heading. Click or Enter to open or close it.</summary>
+public sealed class FolderRow(string key, string label, int count, bool expanded, int depth, string icon)
 {
+    public const double IndentStep = 18;
+
     public string Key { get; } = key;
-    public string Database { get; } = database;
-    public string Path { get; } = path;
-    public string PathSuffix => Path.Length > 0 ? "  /  " + Path : "";
+    public string Label { get; } = label;
     public string CountText { get; } = count.ToString();
-    public bool Collapsed { get; } = collapsed;
-    public string Chevron => Collapsed ? "\uE76C" : "\uE70D";
+    public bool Expanded { get; } = expanded;
+    public string Chevron => Expanded ? "" : "";
+    public string Icon { get; } = icon;
+    public System.Windows.Thickness Indent { get; } = new(depth * IndentStep, 0, 0, 0);
 }

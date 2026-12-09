@@ -1,15 +1,32 @@
 namespace AuthTool.Core.Vault;
 
-/// <summary>All configured databases.</summary>
+/// <summary>All configured KeePass databases, plus AuthTool's own 2FA store.</summary>
 public sealed class VaultService : IDisposable
 {
     private readonly List<VaultDatabase> _databases = [];
 
     public IReadOnlyList<VaultDatabase> Databases => _databases;
-    public bool AnyUnlocked => _databases.Any(d => d.IsUnlocked);
-    public bool AllUnlocked => _databases.Count > 0 && _databases.All(d => d.IsUnlocked);
+
+    /// <summary>AuthTool's own 2FA codes, or null if not set up (tests).</summary>
+    public TwoFactorStore? TwoFactor { get; private set; }
+
+    public bool AnyUnlocked => _databases.Any(d => d.IsUnlocked) || TwoFactor is { IsUnlocked: true, Entries.Count: > 0 };
+    public bool AllUnlocked => _databases.All(d => d.IsUnlocked) && TwoFactor is null or { IsUnlocked: true };
     public IEnumerable<VaultDatabase> Locked => _databases.Where(d => !d.IsUnlocked);
-    public IEnumerable<VaultEntry> AllEntries => _databases.Where(d => d.IsUnlocked).SelectMany(d => d.Entries);
+
+    /// <summary>Entries from every open source: the databases in their configured order, then the 2FA codes.</summary>
+    public IEnumerable<VaultEntry> AllEntries =>
+        _databases.Where(d => d.IsUnlocked).SelectMany(d => d.Entries).Concat(TwoFactor?.Entries ?? []);
+
+    /// <summary>Sources in the order the picker lists them.</summary>
+    public int SourceOrder(IEntrySource s) => s is VaultDatabase d ? _databases.IndexOf(d) : _databases.Count;
+
+    public void SetTwoFactor(TwoFactorStore store)
+    {
+        if (TwoFactor != null) TwoFactor.Changed -= OnChanged;
+        TwoFactor = store;
+        store.Changed += OnChanged;
+    }
 
     public event EventHandler? Changed;
 
@@ -41,6 +58,7 @@ public sealed class VaultService : IDisposable
     public void LockAll()
     {
         foreach (var d in _databases) d.Lock();
+        TwoFactor?.Lock();
     }
 
     private void OnChanged(object? sender, EventArgs e) => Changed?.Invoke(this, EventArgs.Empty);

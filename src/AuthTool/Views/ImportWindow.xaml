@@ -40,7 +40,7 @@
         <StackPanel>
             <TextBlock Text="Add 2FA codes" Style="{StaticResource H1}"/>
             <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,16"
-                       Text="Bring codes in from your authenticator apps. Each code shows live, so check it against your phone before saving."/>
+                       Text="Bring codes in from your authenticator apps. Each code shows live, so check it against your phone before saving. They're kept in AuthTool, separate from KeePass."/>
         </StackPanel>
 
         <UniformGrid Grid.Row="1" Columns="3" Margin="-6,0,-6,14">
@@ -105,16 +105,6 @@
                     <DataGridTextColumn Header="SERVICE" Binding="{Binding Issuer, UpdateSourceTrigger=PropertyChanged}" Width="*" FontWeight="SemiBold"/>
                     <DataGridTextColumn Header="ACCOUNT" Binding="{Binding Account, UpdateSourceTrigger=PropertyChanged}" Width="1.2*"/>
                     <DataGridTextColumn Header="CODE NOW" Binding="{Binding Code}" IsReadOnly="True" Width="100" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"/>
-                    <DataGridTemplateColumn Header="SAVE TO" Width="1.8*">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <ComboBox Style="{StaticResource Combo}" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target, UpdateSourceTrigger=PropertyChanged}"
-                                              DisplayMemberPath="Label" Padding="8,3" BorderThickness="0" Background="Transparent"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="" Binding="{Binding Note}" IsReadOnly="True" Width="1.1*" Foreground="{DynamicResource TextMuted}"/>
                 </DataGrid.Columns>
             </DataGrid>
@@ -131,17 +121,11 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <StackPanel Margin="0,0,12,0">
-                <TextBlock Text="Database" Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4"/>
-                <ComboBox x:Name="DbPicker" Style="{StaticResource Combo}" Width="180" DisplayMemberPath="Config.Name" SelectionChanged="OnDbChanged"/>
-            </StackPanel>
-            <StackPanel Grid.Column="1">
-                <TextBlock Text="Group for new entries" Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4"/>
-                <ComboBox x:Name="GroupPicker" Style="{StaticResource Combo}" Width="240" DisplayMemberPath="Path"/>
-            </StackPanel>
+            <TextBlock Grid.ColumnSpan="3" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0"
+                       Text="Saved in AuthTool's own 2FA codes, encrypted to your Windows account. Nothing is written to KeePass."/>
             <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Bottom">
-                <Button Content="Close" IsCancel="True" Style="{StaticResource GhostButton}" Margin="0,0,8,0"/>
-                <Button x:Name="SaveButton" Content="Save to KeePass" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+                <Button Content="Close" IsCancel="True" Click="OnCloseClick" Style="{StaticResource GhostButton}" Margin="0,0,8,0"/>
+                <Button x:Name="SaveButton" Content="Save" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
             </StackPanel>
         </Grid>
     </Grid>

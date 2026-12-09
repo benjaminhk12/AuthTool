@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Follows the visitor's system light or dark setting (colours, screenshots and the browser's own controls). -->
+  <meta name="color-scheme" content="light dark">
+  <title>AuthTool</title>
+  <meta name="description" content="Passwords and 2FA codes from all your sources, one shortcut away. A small Windows tray app.">
+  <link rel="icon" href="favicon.ico">
+  <style>
+    :root {
+      --bg: #f3f4f8; --card: #ffffff; --text: #1a1c23; --muted: #5d6270; --line: #e3e5ec;
+      --accent: #4f6bed; --accent-soft: #e8ecfd; --code: #eef0f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #14151a; --card: #1e1f26; --text: #f3f4f7; --muted: #a3a7b3; --line: #2b2d36;
+        --accent: #6680f5; --accent-soft: #252b48; --code: #262833;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #14151a; --card: #1e1f26; --text: #f3f4f7; --muted: #a3a7b3; --line: #2b2d36;
+      --accent: #6680f5; --accent-soft: #252b48; --code: #262833;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    a { color: var(--accent); }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+    header { padding: 72px 0 40px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
+    h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+    .lede { font-size: 1.2rem; color: var(--muted); margin: 0 0 28px; }
+    .button {
+      display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 12px;
+      background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; font-size: 1.05rem;
+    }
+    .button:hover { filter: brightness(1.08); }
+    .small { color: var(--muted); font-size: 0.9rem; margin-top: 12px; }
+    .hero img { width: 100%; height: auto; display: block; }
+    section { padding: 40px 0; }
+    h2 { font-size: 1.7rem; margin: 0 0 20px; letter-spacing: -0.01em; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+    .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+    .shots figure { margin: 0; }
+    .shots img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
+    .shots .bare { border: 0; background: none; }
+    figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+    ol, ul { padding-left: 1.3em; }
+    li { margin: 6px 0; }
+    code, kbd { background: var(--code); border-radius: 6px; padding: 1px 6px; font-size: 0.92em; }
+    kbd { border: 1px solid var(--line); }
+    footer { border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 0.9rem; }
+    @media (max-width: 820px) {
+      header { grid-template-columns: 1fr; padding-top: 40px; }
+      .grid, .shots { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Passwords and 2FA codes, one shortcut away.</h1>
+        <p class="lede">AuthTool sits in your Windows tray. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> (or a shortcut
+          of your own), type a few letters, click, and the password or the current 2FA code is on your clipboard.</p>
+        <a class="button" href="https://github.com/benjaminhk12/AuthTool/releases/latest/download/AuthTool.exe">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
+          Download for Windows
+        </a>
+        <p class="small">Windows 10 or 11, 64-bit · about 1.3 MB · needs the free
+          <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a> ·
+          <a href="https://github.com/benjaminhk12/AuthTool/releases">all versions</a></p>
+      </div>
+      <div class="hero">
+        <picture>
+          <source srcset="screenshots/picker-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="screenshots/picker-light.png" alt="The AuthTool picker: Work, Personal and 2FA folders with passwords and codes" width="604" height="623">
+        </picture>
+      </div>
+    </header>
+
+    <section>
+      <h2>What it does</h2>
+      <div class="grid">
+        <div class="card"><h3>Several sources, side by side</h3>
+          <p>Read your KeePass databases (as many as you like) and AuthTool's own 2FA codes together. Each source is its own folder; nothing is merged.</p></div>
+        <div class="card"><h3>KeePass stays in charge</h3>
+          <p>Your <code>.kdbx</code> files are only read. Codes already stored in KeePass show up too. Shared databases on OneDrive or SharePoint just work.</p></div>
+        <div class="card"><h3>2FA codes, brought in</h3>
+          <p>Import from Google Authenticator, the Authenticator browser extension, any QR code on screen or an <code>otpauth://</code> link.</p></div>
+        <div class="card"><h3>Find it fast</h3>
+          <p>Search ranks the best match first. Folders open with Enter or the arrow keys, and close again after you copy.</p></div>
+        <div class="card"><h3>Careful with secrets</h3>
+          <p>The clipboard clears itself after 20 seconds and stays out of Windows clipboard history and cloud sync.</p></div>
+        <div class="card"><h3>Locks when you want</h3>
+          <p>Optional lock after a period of no use or when Windows locks. Windows Hello (fingerprint, face or PIN) opens it again.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>A closer look</h2>
+      <div class="shots">
+        <figure>
+          <picture>
+            <source srcset="screenshots/search-dark.png" media="(prefers-color-scheme: dark)">
+            <img class="bare" src="screenshots/search-light.png" alt="Searching for git finds a 2FA code and a password" loading="lazy">
+          </picture>
+          <figcaption>Search across every source. 2FA codes show live, with a countdown.</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source srcset="screenshots/add-codes-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="screenshots/add-codes-light.png" alt="The Add 2FA codes window" loading="lazy">
+          </picture>
+          <figcaption>Add 2FA codes from your authenticator apps; check each code against your phone before saving.</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source srcset="screenshots/settings-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="screenshots/settings-light.png" alt="Settings: sources, shortcut, security, appearance and updates" loading="lazy">
+          </picture>
+          <figcaption>Every source in one list, with password-protected backups of your 2FA codes.</figcaption>
+        </figure>
+        <div>
+          <h2>Install</h2>
+          <ol>
+            <li>Install the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a> if you don't have it (Windows tells you if it's missing).</li>
+            <li>Download <strong>AuthTool.exe</strong> and run it. Windows may show "Windows protected your PC" because the app isn't code-signed yet: choose <em>More info</em>, then <em>Run anyway</em>.</li>
+            <li>Choose <strong>Install</strong>. It installs for your account only (no administrator rights), adds a Start-menu shortcut and starts when you sign in.</li>
+            <li>Open Settings from the tray icon and add your KeePass databases.</li>
+          </ol>
+          <p>Updates arrive quietly: a small orange dot on the tray icon and in the picker. Uninstall from <em>Settings &gt; Apps</em>.</p>
+          <h2>Your data</h2>
+          <ul>
+            <li>Master passwords you choose to remember, and AuthTool's 2FA codes, are encrypted to your Windows account (DPAPI).</li>
+            <li>Back up your 2FA codes from Settings: the backup is protected with a password and can be restored on any PC.</li>
+            <li>Nothing is sent anywhere. The only network call is the update check to GitHub.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      AuthTool is free software under the GPL 2.0 (or later), built on KeePassLib.
+      <a href="https://github.com/benjaminhk12/AuthTool">Source code</a> ·
+      <a href="https://github.com/benjaminhk12/AuthTool/issues">Report a problem</a>
+    </footer>
+  </div>
+</body>
+</html>

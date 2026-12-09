@@ -12,9 +12,12 @@ namespace AuthTool;
 
 public partial class App : Application
 {
-    private const string InstanceName = "AuthTool-8B1F2C4E-SingleInstance";
+    // A demo (AUTHTOOL_DATA_DIR) runs beside the real AuthTool, so it gets its own instance name.
+    private static readonly string InstanceName = "AuthTool-8B1F2C4E-SingleInstance" + (AppSettings.IsDemo ? "-Demo" : "");
     private Mutex? _instanceMutex;
-    private EventWaitHandle? _showSignal;
+    private EventWaitHandle? _showSignal, _exitSignal;
+    private readonly DispatcherTimer _updateTimer = new();
+    private Updater.Release? _availableUpdate;
 
     private AppSettings _settings = new();
     private readonly VaultService _vault = new();
@@ -26,11 +29,22 @@ public partial class App : Application
     private TrayIcon? _tray;
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private DateTime _lastActivity = DateTime.UtcNow;
-    private bool _settingsOpen;
+    private SettingsWindow? _settingsWindow;
+    private ImportWindow? _importWindow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Install, update and uninstall run before the single-instance check: they deal with the running copy.
+        if (e.Args.Contains(Installer.UninstallArg, StringComparer.OrdinalIgnoreCase)) { RunUninstall(); Shutdown(); return; }
+        if (e.Args.Contains(Installer.InstallArg, StringComparer.OrdinalIgnoreCase))
+        {
+            RunInstall(update: e.Args.Contains("--update", StringComparer.OrdinalIgnoreCase));
+            Shutdown();
+            return;
+        }
+        if (OfferInstall(e.Args)) { Shutdown(); return; }
 
         _instanceMutex = new Mutex(true, @"Local\" + InstanceName, out bool first);
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + InstanceName + "-Show");
@@ -41,6 +55,9 @@ public partial class App : Application
             return;
         }
         ThreadPool.RegisterWaitForSingleObject(_showSignal, (_, _) => Dispatcher.BeginInvoke(ShowPicker), null, -1, false);
+        // An installer or update asks this copy to quit so it can be replaced.
+        _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + InstanceName + "-Exit");
+        ThreadPool.RegisterWaitForSingleObject(_exitSignal, (_, _) => Dispatcher.BeginInvoke(ExitApp), null, -1, true);
 
         DispatcherUnhandledException += (_, args) =>
         {
@@ -51,14 +68,16 @@ public partial class App : Application
 
         _settings = AppSettings.Load();
         ThemeManager.Initialize(_settings.Theme);
+        _vault.SetTwoFactor(new TwoFactorStore(System.IO.Path.Combine(AppSettings.Folder, "2fa.dat"), new DpapiProtector()));
         _unlock = new UnlockService(_vault, new CredentialStore(), () => _settings);
         _hotkey = new HotkeyManager();
         _hotkey.Pressed += (_, _) => ShowPicker();
         _picker = new PickerWindow(_vault, _unlock, _clipboard, MarkActivity, () => OpenSettings(false), ToggleTheme,
-            () => _settings, () => _settings.Save());
+            () => _settings, () => _settings.Save(), Add, OnUpdateClicked);
         _tray = new TrayIcon(
             showPicker: ShowPicker,
-            openImport: OpenImport,
+            update: OnUpdateClicked,
+            add: Add,
             openSettings: () => OpenSettings(false),
             lockAll: LockAll,
             exit: ExitApp);
@@ -73,8 +92,188 @@ public partial class App : Application
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         bool background = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
-        if (_settings.Databases.Count == 0) OpenSettings(firstRun: true);
+        if (e.Args.Contains("--updated", StringComparer.OrdinalIgnoreCase))
+            _tray.ShowBalloon($"AuthTool updated to {Installer.CurrentVersionText}.");
+        else if (_settings.Databases.Count == 0 && _vault.TwoFactor?.FilePath is { } p && !System.IO.File.Exists(p)) OpenSettings(firstRun: true);
         else if (!background) _tray.ShowBalloon($"AuthTool is running. Press {_settings.Hotkey} to open it.");
+
+        // Look for updates a minute after start-up, then twice a day.
+        _updateTimer.Interval = TimeSpan.FromMinutes(1);
+        _updateTimer.Tick += async (_, _) => { _updateTimer.Interval = TimeSpan.FromHours(12); await CheckForUpdates(userAsked: false); };
+        if (_settings.CheckForUpdates && Installer.IsReleaseBuild && !AppSettings.IsDemo) _updateTimer.Start();
+
+        if (AppSettings.IsDemo && Environment.GetEnvironmentVariable("AUTHTOOL_SCREENSHOTS") is { Length: > 0 } shots)
+            _ = TakeScreenshots(shots);
+    }
+
+    /// <summary>
+    /// Demo only (AUTHTOOL_DATA_DIR and AUTHTOOL_SCREENSHOTS set): renders the windows to PNG files for the
+    /// website, then exits. Windows draw themselves, so nothing behind them on screen is captured.
+    /// </summary>
+    private async Task TakeScreenshots(string folder)
+    {
+        System.IO.Directory.CreateDirectory(folder);
+        for (int i = 0; i < 50 && !_vault.AllUnlocked; i++) await Task.Delay(200);
+        string theme = ThemeManager.IsDark ? "dark" : "light";
+
+        _picker!.ShowNearCursor();
+        await Task.Delay(1500);
+        Screenshot.Save(_picker, System.IO.Path.Combine(folder, $"picker-{theme}.png"));
+        _picker.SearchForScreenshot("git");
+        await Task.Delay(800);
+        Screenshot.Save(_picker, System.IO.Path.Combine(folder, $"search-{theme}.png"));
+        _picker.HidePicker();
+
+        _picker.SetUpdateAvailable("1.0.0");
+        OpenSettings(false);
+        await Task.Delay(1500);
+        if (_settingsWindow is { } s)
+        {
+            s.Height = 1420;
+            await Task.Delay(800);
+            Screenshot.Save(s, System.IO.Path.Combine(folder, $"settings-{theme}.png"));
+            s.Close();
+        }
+        OpenImport(null);
+        await Task.Delay(1500);
+        if (_importWindow is { } w)
+        {
+            Screenshot.Save(w, System.IO.Path.Combine(folder, $"add-codes-{theme}.png"));
+            w.Close();
+        }
+        ExitApp();
+    }
+
+    // ----- Install, update, uninstall -----
+
+    /// <summary>
+    /// Run from a downloaded AuthTool.exe: offer to install it for this Windows user. Returns true when
+    /// the installed copy has been started and this one should exit.
+    /// </summary>
+    private bool OfferInstall(string[] args)
+    {
+        if (AppSettings.IsDemo || !Installer.IsReleaseBuild || Installer.IsRunningInstalled
+            || args.Contains(Installer.PortableArg, StringComparer.OrdinalIgnoreCase)) return false;
+        string question = Installer.IsInstalled
+            ? $"AuthTool is already installed. Replace it with this copy (version {Installer.CurrentVersionText})?"
+            : "Install AuthTool for your Windows account?\n\nIt goes in your user folder (no administrator needed), " +
+              "gets a Start-menu shortcut and starts when you sign in. Uninstall it any time from Settings > Apps.";
+        var answer = MessageBox.Show(question + "\n\nChoose No to just run this copy.", "AuthTool",
+            MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.Cancel) return true;
+        if (answer == MessageBoxResult.No) return false;
+        return RunInstall(update: false);
+    }
+
+    /// <summary>Installs this exe (closing a running AuthTool first) and starts the installed copy.</summary>
+    private static bool RunInstall(bool update)
+    {
+        try
+        {
+            AskRunningCopyToExit();
+            var settings = AppSettings.Load();
+            Installer.Install(settings.StartWithWindows);
+            WaitForRunningCopyToExit();
+            Installer.LaunchInstalled(update ? "--updated" : "");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("AuthTool couldn't be installed: " + ex.Message, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return true;
+        }
+    }
+
+    private static void RunUninstall()
+    {
+        if (MessageBox.Show("Uninstall AuthTool?\n\nYour KeePass databases aren't touched.", "Uninstall AuthTool",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        bool deleteData = MessageBox.Show(
+            "Also delete AuthTool's settings and its 2FA codes?\n\nChoose No to keep them for a reinstall. " +
+            "If you choose Yes, codes you haven't backed up are gone for good.",
+            "Uninstall AuthTool", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        AskRunningCopyToExit();
+        WaitForRunningCopyToExit();
+        Installer.Uninstall(deleteData);
+        MessageBox.Show("AuthTool has been uninstalled.", "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private static void AskRunningCopyToExit()
+    {
+        if (EventWaitHandle.TryOpenExisting(@"Local\" + InstanceName + "-Exit", out var exit)) using (exit) exit.Set();
+    }
+
+    private static void WaitForRunningCopyToExit()
+    {
+        for (int i = 0; i < 50 && Mutex.TryOpenExisting(@"Local\" + InstanceName, out var m); i++)
+        {
+            m.Dispose();
+            Thread.Sleep(200);
+        }
+    }
+
+    /// <summary>
+    /// Looks for a newer release. Automatic checks never interrupt: they only put a small orange dot on the
+    /// popup and the tray icon. "Check now" in Settings reports either way.
+    /// </summary>
+    private async Task CheckForUpdates(bool userAsked)
+    {
+        Updater.Release? release;
+        try { release = await Updater.CheckAsync(); }
+        catch (Exception ex)
+        {
+            if (userAsked) MessageBox.Show("Couldn't check for updates: " + ex.Message, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (release == null)
+        {
+            if (userAsked) MessageBox.Show($"AuthTool {Installer.CurrentVersionText} is the latest version.", "AuthTool",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (!userAsked && _settings.SkippedVersion == release.VersionText) return;
+        ShowUpdateAvailable(release);
+        if (userAsked) await OfferUpdate(release);
+    }
+
+    private void ShowUpdateAvailable(Updater.Release? release)
+    {
+        _availableUpdate = release;
+        _picker?.SetUpdateAvailable(release?.VersionText);
+        _tray?.SetUpdateAvailable(release?.VersionText);
+    }
+
+    private void OnUpdateClicked()
+    {
+        if (_availableUpdate is { } r) _ = OfferUpdate(r);
+    }
+
+    private async Task OfferUpdate(Updater.Release release)
+    {
+        string notes = release.Notes.Length > 600 ? release.Notes[..600] + "…" : release.Notes;
+        var answer = MessageBox.Show($"Update AuthTool from {Installer.CurrentVersionText} to {release.VersionText}?" +
+            (notes.Length > 0 ? "\n\nWhat's new:\n" + notes : "") + "\n\nChoose No to skip this version.",
+            "Update AuthTool", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.No)
+        {
+            _settings.SkippedVersion = release.VersionText;
+            _settings.Save();
+            ShowUpdateAvailable(null);
+            return;
+        }
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            ToastWindow.ShowMessage($"Downloading AuthTool {release.VersionText}…");
+            string exe = await Updater.DownloadAsync(release);
+            Updater.Apply(exe); // The new copy waits for this one to exit, installs itself and starts.
+            ExitApp();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("The update didn't install: " + ex.Message + $"\n\nYou can download it from {Updater.ReleasesPage}.",
+                "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void ApplySettings(bool reconfigureDatabases)
@@ -94,10 +293,21 @@ public partial class App : Application
             _tray?.ShowBalloon(error, warning: true);
     }
 
-    private void ShowPicker()
+    private void ShowPicker() => _picker?.ShowNearCursor();
+
+    /// <summary>Brings a window in front of others (Windows only allows it right after our own input).</summary>
+    private static void BringToFront(Window w)
     {
-        if (_settingsOpen) return;
-        _picker?.ShowNearCursor();
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
+        Win32.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+    }
+
+    /// <summary>While the shortcut box in Settings has focus the shortcut is released, so it can be typed there.</summary>
+    private void CapturingHotkey(bool capturing)
+    {
+        if (capturing) _hotkey?.Unregister();
+        else if (_hotkey?.Register(_settings.Hotkey) is { } error) _tray?.ShowBalloon(error, warning: true);
     }
 
     private void MarkActivity() => _lastActivity = DateTime.UtcNow;
@@ -135,17 +345,31 @@ public partial class App : Application
             Dispatcher.BeginInvoke(LockAll);
     }
 
-    private void OpenSettings(bool firstRun)
+    /// <summary>The Add menu's choices, from the picker or the tray. KeePass databases are added in Settings.</summary>
+    private void Add(AddKind kind)
     {
-        if (_settingsOpen) return;
-        _settingsOpen = true;
+        if (kind == AddKind.TwoFactorCodes) OpenImport(null);
+        else OpenSettings(false, kind);
+    }
+
+    /// <summary>Opens Settings in front (or brings the open one forward). It doesn't block the picker.</summary>
+    private void OpenSettings(bool firstRun, AddKind? startWith = null)
+    {
         _picker?.HidePicker();
-        _hotkey?.Unregister(); // So the shortcut box can capture the current shortcut.
-        try
+        if (_settingsWindow is { } open)
         {
-            var w = new SettingsWindow(_settings, firstRun, () => _unlock.Store.Clear(), TestAndRememberPassword,
-                path => _unlock.Store.Has(path));
-            if (w.ShowDialog() == true && w.Result is { } updated)
+            BringToFront(open);
+            if (startWith is { } kind) open.Add(kind);
+            return;
+        }
+
+        var w = new SettingsWindow(_settings, firstRun, () => _unlock.Store.Clear(), TestAndRememberPassword,
+            path => _unlock.Store.Has(path), OpenImport, _vault, CapturingHotkey, () => CheckForUpdates(userAsked: true), startWith);
+        _settingsWindow = w;
+        w.Closed += (_, _) =>
+        {
+            _settingsWindow = null;
+            if (w.Result is { } updated)
             {
                 bool dbChanged = System.Text.Json.JsonSerializer.Serialize(updated.Databases)
                               != System.Text.Json.JsonSerializer.Serialize(_settings.Databases);
@@ -154,14 +378,20 @@ public partial class App : Application
                 bool wasHelloRequired = _unlock.HelloRequired;
                 ApplySettings(reconfigureDatabases: dbChanged);
                 ThemeManager.Apply(_settings.Theme);
+                if (_settings.CheckForUpdates && Installer.IsReleaseBuild && !AppSettings.IsDemo) _updateTimer.Start();
+                else _updateTimer.Stop();
                 UnlockAfterSettings(silentAll: dbChanged && !wasHelloRequired);
                 if (firstRun) _tray?.ShowBalloon($"Ready. Press {_settings.Hotkey} to open the picker.");
-                return;
             }
-        }
-        finally { _settingsOpen = false; }
-        _pendingPasswords.Clear();
-        ApplySettings(reconfigureDatabases: false); // Re-register the shortcut.
+            else
+            {
+                _pendingPasswords.Clear();
+                ApplySettings(reconfigureDatabases: false); // Re-register the shortcut.
+            }
+        };
+        w.ContentRendered += (_, _) => BringToFront(w);
+        w.Show();
+        BringToFront(w);
     }
 
     // Passwords tested in Settings: used once to open the database when Settings is saved, then dropped.
@@ -200,19 +430,32 @@ public partial class App : Application
         });
     }
 
-    private void OpenImport()
+    /// <summary>Opens the Add 2FA codes window (over Settings when opened from there). Codes go to AuthTool's own store.</summary>
+    private void OpenImport(Window? owner)
     {
         _picker?.HidePicker();
-        if (!_vault.AnyUnlocked)
+        var store = _vault.TwoFactor!;
+        if (!store.IsUnlocked && !_unlock.HelloRequired) store.TryUnlock(); // Normally already open.
+        if (!store.IsUnlocked)
         {
-            MessageBox.Show("Unlock a database first: press your shortcut, enter the master password, then choose Add 2FA codes again.",
-                "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
-            ShowPicker();
+            string text = store.LastError
+                ?? "AuthTool is locked. Open the picker with your shortcut, unlock it, then add the 2FA codes.";
+            if (owner != null) MessageBox.Show(owner, text, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
+            else
+            {
+                MessageBox.Show(text, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowPicker();
+            }
             return;
         }
         MarkActivity();
-        new ImportWindow(_vault).ShowDialog();
-        MarkActivity();
+        if (_importWindow is { } open) { BringToFront(open); return; }
+        var w = new ImportWindow(store) { Owner = owner };
+        _importWindow = w;
+        w.Closed += (_, _) => { _importWindow = null; MarkActivity(); };
+        w.ContentRendered += (_, _) => BringToFront(w);
+        w.Show(); // Not modal, so the picker keeps working while it's open.
+        BringToFront(w);
     }
 
     private void ExitApp()
@@ -229,6 +472,7 @@ public partial class App : Application
         _hotkey?.Dispose();
         _tray?.Dispose();
         _vault.Dispose();
+        _updateTimer.Stop();
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }
@@ -240,13 +484,28 @@ internal sealed class TrayIcon : IDisposable
     private readonly WinForms.NotifyIcon _icon;
     private readonly WinForms.ToolStripMenuItem _open, _lock;
 
-    public TrayIcon(Action showPicker, Action openImport, Action openSettings, Action lockAll, Action exit)
+    private readonly WinForms.ToolStripMenuItem _update;
+    private readonly WinForms.ToolStripSeparator _updateSeparator = new() { Visible = false };
+    private readonly System.Drawing.Icon _plainIcon;
+    private System.Drawing.Icon? _dotIcon;
+
+    public TrayIcon(Action showPicker, Action update, Action<AddKind> add, Action openSettings, Action lockAll, Action exit)
     {
         var menu = new WinForms.ContextMenuStrip();
+        _update = new WinForms.ToolStripMenuItem("Update available", null, (_, _) => update())
+        {
+            Visible = false,
+            ForeColor = System.Drawing.Color.FromArgb(0xD9, 0x77, 0x06),
+        };
+        menu.Items.Add(_update);
+        menu.Items.Add(_updateSeparator);
         _open = new WinForms.ToolStripMenuItem("Open picker", null, (_, _) => showPicker()) { Font = new System.Drawing.Font(WinForms.Control.DefaultFont, System.Drawing.FontStyle.Bold) };
         _lock = new WinForms.ToolStripMenuItem("Lock all", null, (_, _) => lockAll());
         menu.Items.Add(_open);
-        menu.Items.Add(new WinForms.ToolStripMenuItem("Add 2FA codes…", null, (_, _) => openImport()));
+        var addMenu = new WinForms.ToolStripMenuItem("Add");
+        foreach (var o in AddMenu.Options)
+            addMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem(o.Label, null, (_, _) => add(o.Kind)) { ToolTipText = o.Detail });
+        menu.Items.Add(addMenu);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(_lock);
         menu.Items.Add(new WinForms.ToolStripMenuItem("Settings…", null, (_, _) => openSettings()));
@@ -254,15 +513,20 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new WinForms.ToolStripMenuItem("Exit", null, (_, _) => exit()));
 
         var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))!.Stream;
+        _plainIcon = new System.Drawing.Icon(stream, WinForms.SystemInformation.SmallIconSize);
         _icon = new WinForms.NotifyIcon
         {
-            Icon = new System.Drawing.Icon(stream, WinForms.SystemInformation.SmallIconSize),
+            Icon = _plainIcon,
             Text = "AuthTool",
             ContextMenuStrip = menu,
             Visible = true,
         };
         _icon.MouseClick += (_, e) => { if (e.Button == WinForms.MouseButtons.Left) showPicker(); };
+        _icon.BalloonTipClicked += (_, _) => { var a = _balloonClick; _balloonClick = null; a?.Invoke(); };
+        _icon.BalloonTipClosed += (_, _) => _balloonClick = null;
     }
+
+    private Action? _balloonClick;
 
     public void SetHotkeyText(string hotkey)
     {
@@ -270,13 +534,48 @@ internal sealed class TrayIcon : IDisposable
         _icon.Text = $"AuthTool ({hotkey})";
     }
 
+    /// <summary>Shows or hides the quiet "update available" signs: an orange dot on the icon and a menu item.</summary>
+    public void SetUpdateAvailable(string? version)
+    {
+        _update.Visible = _updateSeparator.Visible = version != null;
+        _update.Text = $"Update to AuthTool {version}";
+        _icon.Icon = version != null ? _dotIcon ??= WithDot(_plainIcon) : _plainIcon;
+        _icon.Text = version != null ? $"AuthTool: update {version} available" : "AuthTool";
+    }
+
+    /// <summary>The tray icon with a small orange dot in the bottom-right corner.</summary>
+    private static System.Drawing.Icon WithDot(System.Drawing.Icon icon)
+    {
+        using var bmp = icon.ToBitmap();
+        using (var g = System.Drawing.Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float d = bmp.Width * 0.5f, x = bmp.Width - d, y = bmp.Height - d;
+            using var ring = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+            using var dot = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0xF5, 0x9E, 0x0B));
+            g.FillEllipse(ring, x - 1, y - 1, d + 1, d + 1);
+            g.FillEllipse(dot, x, y, d - 1, d - 1);
+        }
+        IntPtr h = bmp.GetHicon();
+        using var temp = System.Drawing.Icon.FromHandle(h);
+        var result = (System.Drawing.Icon)temp.Clone();
+        DestroyIcon(h);
+        return result;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+
     public void SetLocked(bool locked)
     {
         _lock.Enabled = !locked;
     }
 
-    public void ShowBalloon(string text, bool warning = false) =>
-        _icon.ShowBalloonTip(4000, "AuthTool", text, warning ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
+    public void ShowBalloon(string text, bool warning = false, Action? onClick = null)
+    {
+        _balloonClick = onClick;
+        _icon.ShowBalloonTip(onClick != null ? 15000 : 4000, "AuthTool", text, warning ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
+    }
 
     public void Dispose()
     {

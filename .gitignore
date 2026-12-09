@@ -3,5 +3,5 @@ obj/
 *.user
 .vs/
 artifacts/
-publish/
+publish*/
 TestResults/

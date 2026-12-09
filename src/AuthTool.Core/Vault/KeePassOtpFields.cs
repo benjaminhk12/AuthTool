@@ -79,19 +79,6 @@ public static class KeePassOtpFields
         return null;
     }
 
-    /// <summary>Writes the settings in KeePass 2's native format, replacing any existing TOTP fields.</summary>
-    public static void Write(PwEntry e, OtpSettings s)
-    {
-        foreach (var k in new[] { SecretBase32, SecretUtf8, SecretHex, SecretBase64, Length, Period, Algorithm })
-            e.Strings.Remove(k);
-
-        e.Strings.Set(SecretBase32, new ProtectedString(true, s.SecretBase32));
-        if (s.Digits != 6) e.Strings.Set(Length, new ProtectedString(false, s.Digits.ToString()));
-        if (s.Period != 30) e.Strings.Set(Period, new ProtectedString(false, s.Period.ToString()));
-        if (s.Algorithm != OtpAlgorithm.Sha1)
-            e.Strings.Set(Algorithm, new ProtectedString(false, s.Algorithm == OtpAlgorithm.Sha256 ? "HMAC-SHA-256" : "HMAC-SHA-512"));
-    }
-
     private static bool Has(PwEntry e, string key) => !e.Strings.GetSafe(key).IsEmpty;
     private static string Get(PwEntry e, string key) => e.Strings.ReadSafe(key);
 }

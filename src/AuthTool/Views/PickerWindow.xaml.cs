@@ -21,6 +21,8 @@ public partial class PickerWindow : Window
     private readonly ObservableCollection<object> _rows = [];
     private readonly Func<AppSettings> _settings;
     private readonly Action _saveSettings;
+    private readonly Action<AddKind> _add;
+    private readonly Action _update;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _unlockRequested;
     private bool _forcePassword;
@@ -28,7 +30,8 @@ public partial class PickerWindow : Window
     private bool _busy;
 
     internal PickerWindow(VaultService vault, UnlockService unlock, ClipboardService clipboard,
-        Action onActivity, Action openSettings, Action toggleTheme, Func<AppSettings> settings, Action saveSettings)
+        Action onActivity, Action openSettings, Action toggleTheme, Func<AppSettings> settings, Action saveSettings,
+        Action<AddKind> add, Action update)
     {
         InitializeComponent();
         _vault = vault;
@@ -39,6 +42,8 @@ public partial class PickerWindow : Window
         _toggleTheme = toggleTheme;
         _settings = settings;
         _saveSettings = saveSettings;
+        _add = add;
+        _update = update;
         Results.ItemsSource = _rows;
         _tick.Tick += (_, _) => TickRows();
         _vault.Changed += (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible && !_busy) Refresh(); });
@@ -56,23 +61,19 @@ public partial class PickerWindow : Window
         _helloAvailable = await WindowsHello.IsAvailableAsync();
         Refresh();
 
-        if (!IsVisible)
-        {
-            Opacity = 0;
-            Show();
-        }
+        // Position before showing, so it never appears in the wrong place first.
         PositionNearCursor();
-        Opacity = 1;
+        if (!IsVisible) Show();
         Activate();
         Win32.SetForegroundWindow(new WindowInteropHelper(this).Handle);
         FocusInput();
         _tick.Start();
         TickRows();
 
-        if (!_unlock.HelloRequired && _unlock.LockedWithSavedPassword.Count > 0)
+        if (!_unlock.HelloRequired && _unlock.AnythingToOpenSilently)
             await RunUnlock(() => _unlock.UnlockSaved()); // Start-up state: remembered passwords open silently.
         else if (InHelloMode && !_vault.AnyUnlocked)
-            await UnlockWithHello(); // Ask straight away, so one press of the thumb button is enough.
+            await UnlockWithHello(); // Ask straight away, so one press of the shortcut is enough.
     }
 
     public void HidePicker()
@@ -84,7 +85,7 @@ public partial class PickerWindow : Window
     }
 
     private bool InHelloMode =>
-        _helloAvailable && !_forcePassword && _unlock.HelloRequired && _unlock.LockedWithSavedPassword.Count > 0;
+        _helloAvailable && !_forcePassword && _unlock.HelloRequired && _unlock.AnythingToOpenSilently;
 
     private void Refresh()
     {
@@ -110,7 +111,7 @@ public partial class PickerWindow : Window
                 : shown.Count > 1
                     ? "One password is tried on all of them. It's remembered on this PC, so you only type it once."
                     : "Enter the master password. It's remembered on this PC, so you only type it once.";
-            if (!hello && !_helloAvailable && _unlock.HelloRequired && _unlock.LockedWithSavedPassword.Count > 0)
+            if (!hello && !_helloAvailable && _unlock.HelloRequired && _unlock.AnythingToOpenSilently)
                 UnlockDetail.Text = "Windows Hello isn't set up on this PC, so enter the master password.";
         }
 
@@ -133,66 +134,77 @@ public partial class PickerWindow : Window
         CountOtp.Text = all.Count(e => e.HasOtp).ToString();
 
         _rows.Clear();
-        if (SearchBox.Text.Trim().Length == 0) AddGrouped(matches);
+        if (SearchBox.Text.Trim().Length == 0) AddTree(matches);
         else foreach (var e in matches.Take(200)) _rows.Add(new EntryRow(e)); // Searching: best matches first, flat.
         TickRows();
-        SelectEntry(0, +1);
+        SelectRow(0);
 
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = _rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         int entryCount = _rows.Count(r => r is EntryRow);
 
         string? empty = null;
-        if (_vault.Databases.Count == 0) empty = "No databases yet. Open Settings to add your .kdbx files.";
+        if (_vault.Databases.Count == 0 && _vault.TwoFactor is not { Entries.Count: > 0 })
+            empty = "Nothing here yet. Use + to add a KeePass database or 2FA codes.";
         else if (_vault.AnyUnlocked && entryCount == 0 && !_rows.Any(r => r is FolderRow))
             empty = SearchBox.Text.Length > 0 ? $"No matches for \u201C{SearchBox.Text}\u201D" : "Nothing to show.";
         EmptyText.Text = empty ?? "";
         EmptyText.Visibility = empty != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Lists entries under KeePass folder headings, in the database's own folder order.</summary>
-    private void AddGrouped(List<VaultEntry> entries)
+    /// <summary>
+    /// Lists entries as a tree: each source (KeePass database, 2FA codes) is a folder, with KeePass's own
+    /// folders inside. Folders start closed; a level with only one folder is skipped (see FolderTree).
+    /// </summary>
+    private void AddTree(List<VaultEntry> entries)
     {
-        var dbOrder = _vault.Databases.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
-        var collapsed = new HashSet<string>(_settings().CollapsedFolders, StringComparer.OrdinalIgnoreCase);
-        var groups = entries
-            .GroupBy(e => (e.Database, e.GroupPath, e.GroupOrder))
-            .OrderBy(g => dbOrder.GetValueOrDefault(g.Key.Database))
-            .ThenBy(g => g.Key.GroupOrder);
-        foreach (var g in groups)
+        var items = entries.Select(e => new FolderTree.Item<VaultEntry>(
+            e, e.Source.SourceKey, e.Source.Name, _vault.SourceOrder(e.Source), e.GroupNames, e.GroupOrder, e.Title));
+        var open = new HashSet<string>(_settings().ExpandedFolders, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in FolderTree.Build(items, open.Contains))
         {
-            string key = g.Key.Database.Config.Path + "|" + g.Key.GroupPath;
-            bool isCollapsed = collapsed.Contains(key);
-            _rows.Add(new FolderRow(key, g.Key.Database.Config.Name, g.Key.GroupPath, g.Count(), isCollapsed));
-            if (isCollapsed) continue;
-            foreach (var e in g.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase))
-                _rows.Add(new EntryRow(e));
+            _rows.Add(row switch
+            {
+                FolderTree.FolderRow<VaultEntry> f => new FolderRow(f.Key, f.Label, f.Count, f.Expanded, f.Depth, IconFor(f.Key)),
+                FolderTree.LeafRow<VaultEntry> l => new EntryRow(l.Value, l.Depth),
+                _ => throw new InvalidOperationException(),
+            });
         }
     }
+
+    private static string IconFor(string key) =>
+        key.StartsWith(TwoFactorStore.Key + "|", StringComparison.Ordinal) ? "" // Key: AuthTool's 2FA codes.
+        : key.EndsWith('|') ? ""                                                // Lock: a KeePass database.
+        : "";                                                                   // Folder.
 
     private void OnFolderClick(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not FolderRow f) return;
         e.Handled = true;
-        var list = _settings().CollapsedFolders;
-        if (!list.Remove(f.Key)) list.Add(f.Key);
+        ToggleFolder(f);
+    }
+
+    /// <summary>Opens or closes a folder (expand null toggles) and remembers it.</summary>
+    private void ToggleFolder(FolderRow f, bool? expand = null)
+    {
+        if (expand == f.Expanded) return;
+        var list = _settings().ExpandedFolders;
+        if (f.Expanded) list.RemoveAll(k => string.Equals(k, f.Key, StringComparison.OrdinalIgnoreCase));
+        else list.Add(f.Key);
         _saveSettings();
-        object? selected = Results.SelectedItem;
         ApplyFilter();
-        if (selected is EntryRow sr && _rows.OfType<EntryRow>().FirstOrDefault(r => r.Entry == sr.Entry) is { } again)
+        if (_rows.OfType<FolderRow>().FirstOrDefault(r => r.Key == f.Key) is { } again)
             Results.SelectedItem = again;
         SearchBox.Focus();
     }
 
-    /// <summary>Selects the nearest entry row from index in the given direction, skipping folder headings.</summary>
-    private void SelectEntry(int index, int direction)
+    /// <summary>Selects a row (entry or folder heading, so closed folders can be opened from the keyboard).</summary>
+    private void SelectRow(int index)
     {
         if (_rows.Count == 0) return;
         index = Math.Clamp(index, 0, _rows.Count - 1);
-        for (int i = index; i >= 0 && i < _rows.Count; i += direction)
-            if (_rows[i] is EntryRow) { Results.SelectedIndex = i; Results.ScrollIntoView(_rows[i]); return; }
-        for (int i = index; i >= 0 && i < _rows.Count; i -= direction)
-            if (_rows[i] is EntryRow) { Results.SelectedIndex = i; Results.ScrollIntoView(_rows[i]); return; }
+        Results.SelectedIndex = index;
+        Results.ScrollIntoView(_rows[index]);
     }
 
     private void TickRows()
@@ -209,9 +221,18 @@ public partial class PickerWindow : Window
         Keyboard.Focus(target);
     }
 
+    // Where the picker was opened, in screen pixels, so height changes keep it attached to the pointer.
+    private Win32.POINT _anchor;
+    private Win32.RECT _anchorWork;
+    private bool _anchored;
+
+    /// <summary>
+    /// Places the picker centred under the pointer (or above it near the bottom of the screen).
+    /// Called while the window is still hidden, so the intermediate moves are never seen.
+    /// </summary>
     private void PositionNearCursor()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
+        var hwnd = new WindowInteropHelper(this).EnsureHandle();
         if (!Win32.GetCursorPos(out var pt)) return;
         var info = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
         if (!Win32.GetMonitorInfo(Win32.MonitorFromPoint(pt, Win32.MONITOR_DEFAULTTONEAREST), ref info)) return;
@@ -219,14 +240,37 @@ public partial class PickerWindow : Window
         // Move onto the right monitor first so WPF applies that monitor's DPI, then measure.
         Win32.SetWindowPos(hwnd, IntPtr.Zero, pt.X, pt.Y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
         UpdateLayout();
-        Win32.GetWindowRect(hwnd, out var r);
-        int w = r.Right - r.Left, h = r.Bottom - r.Top;
-        var work = info.rcWork;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        double heightDip = ActualHeight;
+        if (Content is UIElement content)
+        {
+            content.Measure(new Size(Width, double.PositiveInfinity));
+            heightDip = content.DesiredSize.Height;
+        }
 
-        int x = Math.Clamp(pt.X - w / 2, work.Left, Math.Max(work.Left, work.Right - w));
-        int y = pt.Y + 8;
-        if (y + h > work.Bottom) y = Math.Max(work.Top, pt.Y - h - 8);
-        Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        _anchor = pt;
+        _anchorWork = info.rcWork;
+        _anchored = true;
+        PlaceAtAnchor((int)Math.Round(Width * dpi.DpiScaleX), (int)Math.Round(heightDip * dpi.DpiScaleY));
+    }
+
+    private void PlaceAtAnchor(int w, int h)
+    {
+        var work = _anchorWork;
+        int x = Math.Clamp(_anchor.X - w / 2, work.Left, Math.Max(work.Left, work.Right - w));
+        int y = _anchor.Y + 8;
+        if (y + h > work.Bottom) y = Math.Max(work.Top, _anchor.Y - h - 8);
+        Win32.SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, x, y, 0, 0,
+            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+    }
+
+    /// <summary>The list grows or shrinks (unlocking, searching): keep the picker on screen next to the pointer.</summary>
+    protected override void OnRenderSizeChanged(SizeChangedInfo info)
+    {
+        base.OnRenderSizeChanged(info);
+        if (!_anchored || !IsVisible || !info.HeightChanged) return;
+        if (Win32.GetWindowRect(new WindowInteropHelper(this).Handle, out var r))
+            PlaceAtAnchor(r.Right - r.Left, r.Bottom - r.Top);
     }
 
     // ----- Unlock -----
@@ -329,6 +373,26 @@ public partial class PickerWindow : Window
         FocusInput();
     }
 
+    /// <summary>Types a search, for the website's screenshots (demo mode only).</summary>
+    internal void SearchForScreenshot(string text) => SearchBox.Text = text;
+
+    /// <summary>A quiet sign that a new version is ready: an orange dot in the footer. Null hides it.</summary>
+    public void SetUpdateAvailable(string? version)
+    {
+        UpdateButton.Visibility = version != null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateButton.ToolTip = $"AuthTool {version} is available. Click to update.";
+    }
+
+    private void OnUpdateClick(object sender, RoutedEventArgs e)
+    {
+        HidePicker();
+        _update();
+    }
+
+    private void OnAddClick(object sender, RoutedEventArgs e) =>
+        AddMenu.ShowUnder((FrameworkElement)sender, kind => { HidePicker(); _add(kind); },
+            System.Windows.Controls.Primitives.PlacementMode.Top);
+
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
         HidePicker();
@@ -361,12 +425,20 @@ public partial class PickerWindow : Window
                 break;
             case Key.Down or Key.Up when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
                 int dir = e.Key == Key.Down ? 1 : -1;
-                SelectEntry(Results.SelectedIndex + dir, dir);
+                SelectRow(Results.SelectedIndex + dir);
                 e.Handled = true;
                 break;
             case Key.PageDown or Key.PageUp when _rows.Count > 0 && !MasterPassword.IsKeyboardFocused:
                 int pdir = e.Key == Key.PageDown ? 1 : -1;
-                SelectEntry(Results.SelectedIndex + 8 * pdir, pdir);
+                SelectRow(Results.SelectedIndex + 8 * pdir);
+                e.Handled = true;
+                break;
+            case Key.Enter when !MasterPassword.IsKeyboardFocused && Results.SelectedItem is FolderRow folder:
+                ToggleFolder(folder);
+                e.Handled = true;
+                break;
+            case Key.Right or Key.Left when SearchBox.Text.Length == 0 && Results.SelectedItem is FolderRow arrowFolder:
+                ToggleFolder(arrowFolder, expand: e.Key == Key.Right);
                 e.Handled = true;
                 break;
             case Key.Enter when !MasterPassword.IsKeyboardFocused && Results.SelectedItem is EntryRow row:
@@ -387,6 +459,40 @@ public partial class PickerWindow : Window
     private void OnRowClick(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is EntryRow row) CopyDefault(row);
+    }
+
+    /// <summary>Right-click on one of AuthTool's own 2FA codes: edit or delete it. KeePass entries are edited in KeePass.</summary>
+    private void OnRowRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not EntryRow row || row.Entry.Source is not TwoFactorStore store) return;
+        e.Handled = true;
+        Results.SelectedItem = row;
+        Menu.Show((FrameworkElement)sender,
+        [
+            new("Edit…", "\uE70F", () => EditCode(store, row.Entry), "Rename it or move it to a folder"),
+            new("Delete…", "\uE74D", () => DeleteCode(store, row.Entry)),
+        ], System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+    }
+
+    private void EditCode(TwoFactorStore store, VaultEntry entry)
+    {
+        HidePicker();
+        if (Dialogs.EditCode(null, entry.Otp?.Issuer ?? entry.Title, entry.UserName, store.FolderOf(entry.Uuid) ?? "", store.Folders)
+            is not var (issuer, account, folder)) return;
+        if (!store.Update(entry.Uuid, issuer, account, folder))
+            ToastWindow.ShowMessage("That code is no longer there.");
+        else
+            ToastWindow.ShowMessage($"Saved {(issuer.Length > 0 ? issuer : account)}");
+    }
+
+    private void DeleteCode(TwoFactorStore store, VaultEntry entry)
+    {
+        HidePicker();
+        string note = store.NeedsBackup ? "" : " You can get it back from your latest backup.";
+        if (MessageBox.Show($"Delete the 2FA code for {entry.Title}{(entry.UserName.Length > 0 ? $" ({entry.UserName})" : "")}?\n\n" +
+                "Make sure you can still sign in to that service another way, or have its QR code." + note,
+                "Delete 2FA code", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        if (store.Remove(entry.Uuid)) ToastWindow.ShowMessage($"Deleted the code for {entry.Title}");
     }
 
     private void OnRevealClick(object sender, RoutedEventArgs e)
@@ -436,6 +542,12 @@ public partial class PickerWindow : Window
             return;
         }
         HidePicker();
+        // Done with this visit: the next time the picker opens, every folder starts closed again.
+        if (_settings().ExpandedFolders.Count > 0)
+        {
+            _settings().ExpandedFolders.Clear();
+            _saveSettings();
+        }
         if (!_clipboard.Copy(value))
         {
             ToastWindow.ShowMessage("Couldn't open the clipboard. Try again.");

@@ -18,6 +18,10 @@ public partial class SettingsWindow : Window
     private readonly Action _forgetPasswords;
     private readonly Func<DatabaseConfig, string, Task<string?>> _testPassword;
     private readonly Func<string, bool> _hasSavedPassword;
+    private readonly Action<Window> _addTwoFactorCodes;
+    private readonly VaultService _vault;
+    private readonly Action<bool> _capturingHotkey;
+    private readonly Func<Task> _checkForUpdates;
     private readonly string _originalTheme;
     private bool _loaded;
 
@@ -25,7 +29,9 @@ public partial class SettingsWindow : Window
     public AppSettings? Result { get; private set; }
 
     internal SettingsWindow(AppSettings current, bool firstRun, Action forgetPasswords,
-        Func<DatabaseConfig, string, Task<string?>> testPassword, Func<string, bool> hasSavedPassword)
+        Func<DatabaseConfig, string, Task<string?>> testPassword, Func<string, bool> hasSavedPassword,
+        Action<Window> addTwoFactorCodes, VaultService vault, Action<bool> capturingHotkey, Func<Task> checkForUpdates,
+        AddKind? startWith = null)
     {
         InitializeComponent();
         ThemeManager.ApplyTitleBar(this);
@@ -33,6 +39,12 @@ public partial class SettingsWindow : Window
         _forgetPasswords = forgetPasswords;
         _testPassword = testPassword;
         _hasSavedPassword = hasSavedPassword;
+        _addTwoFactorCodes = addTwoFactorCodes;
+        _vault = vault;
+        _capturingHotkey = capturingHotkey;
+        _checkForUpdates = checkForUpdates;
+        CheckForUpdates.IsChecked = _settings.CheckForUpdates;
+        VersionText.Text = $"Version {Installer.CurrentVersionText}" + (Installer.IsRunningInstalled ? "" : Installer.IsReleaseBuild ? " (not installed)" : " (development build)");
         _originalTheme = current.Theme;
         foreach (var d in _settings.Databases) _rows.Add(NewRow(d));
         DbList.ItemsSource = _rows;
@@ -57,16 +69,143 @@ public partial class SettingsWindow : Window
         UpdateSwitchPanels();
         Closed += (_, _) => { if (Result == null) ThemeManager.Apply(_originalTheme); };
         _loaded = true;
+        if (startWith is { } kind) ContentRendered += (_, _) => Add(kind); // Opened from another Add menu.
+        UpdateTwoFactorRow();
+        _vault.Changed += OnVaultChanged;
+        Closed += (_, _) => { _vault.Changed -= OnVaultChanged; _capturingHotkey(false); };
+        // Not a dialog any more, so Esc (Cancel) is handled here.
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !HotkeyBox.IsKeyboardFocused) { e.Handled = true; Close(); } };
     }
 
-    private void OnAddClick(object sender, RoutedEventArgs e)
+    private void OnVaultChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        UpdateTwoFactorRow();
+        foreach (var r in _rows) r.Summary = SummaryFor(r.Config.Path);
+    });
+
+    /// <summary>The 2FA codes row: shown once AuthTool holds any codes, with how many.</summary>
+    private void UpdateTwoFactorRow()
+    {
+        var store = _vault.TwoFactor;
+        TwoFactorRow.Visibility = store != null ? Visibility.Visible : Visibility.Collapsed;
+        if (store == null) return;
+        int n = store.Entries.Count;
+        TwoFactorSummary.Text = !store.IsUnlocked ? "  ·  Locked" : n == 0 ? "  ·  None yet" : $"  ·  {n} code{(n == 1 ? "" : "s")}";
+        TwoFactorPath.Text = store.FilePath;
+        bool warn = store.NeedsBackup;
+        TwoFactorBackupStatus.Text = !store.IsUnlocked ? "Locked"
+            : n == 0 ? "No codes yet. Restore a backup or add codes."
+            : warn && store.LastBackup == null ? "Not backed up yet"
+            : warn ? $"Changed since the last backup ({store.LastBackup!.Value.LocalDateTime:d MMM yyyy})"
+            : $"Backed up {store.LastBackup!.Value.LocalDateTime:d MMM yyyy}";
+        TwoFactorBackupStatus.ToolTip = warn ? "Only this Windows account on this PC can read the codes. A backup can be restored anywhere." : null;
+        var brush = (System.Windows.Media.Brush)FindResource(warn ? "Danger" : n > 0 ? "Success" : "TextMuted");
+        TwoFactorBackupStatus.Foreground = TwoFactorBackupIcon.Foreground = brush;
+        TwoFactorBackupIcon.Text = warn ? "\uE7BA" : n > 0 ? "\uE73E" : "\uE946";
+    }
+
+    /// <summary>"  ·  118 passwords, 4 2FA codes" for an open database, "  ·  Locked" otherwise.</summary>
+    private string SummaryFor(string path)
+    {
+        var db = _vault.Databases.FirstOrDefault(d => string.Equals(d.Config.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (db == null) return "";
+        if (!db.IsUnlocked) return "  ·  Locked";
+        int pw = db.Entries.Count(e => e.HasPassword), codes = db.Entries.Count(e => e.HasOtp);
+        var parts = new List<string>();
+        if (pw > 0) parts.Add($"{pw} password{(pw == 1 ? "" : "s")}");
+        if (codes > 0) parts.Add($"{codes} 2FA code{(codes == 1 ? "" : "s")}");
+        return "  ·  " + (parts.Count > 0 ? string.Join(", ", parts) : "Empty");
+    }
+
+    private void OnAddCodesClick(object sender, RoutedEventArgs e) => _addTwoFactorCodes(this);
+
+    private async void OnCheckNowClick(object sender, RoutedEventArgs e)
+    {
+        var b = (Button)sender;
+        b.IsEnabled = false;
+        try { await _checkForUpdates(); }
+        finally { b.IsEnabled = true; }
+    }
+
+    /// <summary>Saves a password-protected backup of AuthTool's 2FA codes that any PC can restore.</summary>
+    private void OnBackupClick(object sender, RoutedEventArgs e)
+    {
+        if (_vault.TwoFactor is not { IsUnlocked: true } store) { ErrorText.Text = "Unlock AuthTool first."; return; }
+        if (store.Entries.Count == 0) { ErrorText.Text = "There are no 2FA codes to back up yet."; return; }
+        string? password = Dialogs.Password(this, "Back up 2FA codes",
+            "Choose a password for the backup. You'll need it to restore the codes, on this PC or another one. " +
+            "Keep the file somewhere safe, like OneDrive or a USB stick.", confirm: true, TwoFactorBackup.MinPasswordLength);
+        if (password == null) return;
+
+        var dlg = new SaveFileDialog
+        {
+            FileName = $"AuthTool 2FA backup {DateTime.Now:yyyy-MM-dd}{TwoFactorBackup.FileExtension}",
+            Filter = $"AuthTool 2FA backup (*{TwoFactorBackup.FileExtension})|*{TwoFactorBackup.FileExtension}",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            File.WriteAllBytes(dlg.FileName, store.ExportBackup(password));
+            store.MarkBackedUp();
+            ErrorText.Text = "";
+            MessageBox.Show(this, $"Backed up {store.Entries.Count} codes to {Path.GetFileName(dlg.FileName)}.", "AuthTool",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { ErrorText.Text = "Couldn't save the backup: " + ex.Message; }
+    }
+
+    /// <summary>Restores codes from a backup file, skipping ones already here.</summary>
+    private void OnRestoreClick(object sender, RoutedEventArgs e)
+    {
+        if (_vault.TwoFactor is not { IsUnlocked: true } store) { ErrorText.Text = "Unlock AuthTool first."; return; }
+        var dlg = new OpenFileDialog { Filter = $"AuthTool 2FA backup (*{TwoFactorBackup.FileExtension})|*{TwoFactorBackup.FileExtension}|All files (*.*)|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        byte[] file;
+        try { file = File.ReadAllBytes(dlg.FileName); }
+        catch (Exception ex) { ErrorText.Text = ex.Message; return; }
+        if (!TwoFactorBackup.IsBackup(file)) { ErrorText.Text = "That file isn't an AuthTool 2FA backup."; return; }
+
+        string message = "Enter the password the backup was saved with.";
+        while (Dialogs.Password(this, "Restore 2FA codes", message, confirm: false, 1) is { } password)
+        {
+            try
+            {
+                var (added, skipped) = store.ImportBackup(file, password);
+                ErrorText.Text = "";
+                MessageBox.Show(this, $"Restored {added} code{(added == 1 ? "" : "s")}." + (skipped > 0 ? $" {skipped} {(skipped == 1 ? "was" : "were")} already here." : ""),
+                    "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            catch (InvalidDataException ex) { message = ex.Message + " Try again."; }
+        }
+    }
+
+    private void OnHotkeyFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        _capturingHotkey(HotkeyBox.IsKeyboardFocused); // The shortcut only pauses while you're setting it.
+
+    private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnAddMenuClick(object sender, RoutedEventArgs e) => AddMenu.ShowUnder((FrameworkElement)sender, Add);
+
+    /// <summary>Runs an Add menu choice here (also used when Settings is already open).</summary>
+    internal void Add(AddKind kind)
+    {
+        switch (kind)
+        {
+            case AddKind.KeePassFile: AddKeePassFile(); break;
+            case AddKind.KeePassRecent: AddRecentKeePass(); break;
+            case AddKind.TwoFactorCodes: _addTwoFactorCodes(this); break;
+        }
+    }
+
+    private void AddKeePassFile()
     {
         var dlg = new OpenFileDialog { Filter = "KeePass database (*.kdbx)|*.kdbx|All files (*.*)|*.*", Multiselect = true };
         if (dlg.ShowDialog(this) != true) return;
         foreach (var f in dlg.FileNames) AddIfNew(new DatabaseConfig { Path = f });
     }
 
-    private void OnFindClick(object sender, RoutedEventArgs e)
+    private void AddRecentKeePass()
     {
         var found = KeePassConfigReader.FindDatabases();
         int added = found.Count(AddIfNew);
@@ -82,7 +221,7 @@ public partial class SettingsWindow : Window
         return true;
     }
 
-    private DbRow NewRow(DatabaseConfig c) => new(c) { Saved = c.UsePassword && _hasSavedPassword(c.Path) };
+    private DbRow NewRow(DatabaseConfig c) => new(c) { Saved = c.UsePassword && _hasSavedPassword(c.Path), Summary = SummaryFor(c.Path) };
 
     private async void OnTestPasswordClick(object sender, RoutedEventArgs e)
     {
@@ -220,9 +359,10 @@ public partial class SettingsWindow : Window
         _settings.LockAfterIdleMinutes = lockMin;
         _settings.LockOnWindowsLock = LockOnWindowsLock.IsChecked == true;
         _settings.StartWithWindows = StartWithWindows.IsChecked == true;
+        _settings.CheckForUpdates = CheckForUpdates.IsChecked == true;
         _settings.Theme = SelectedTheme;
         Result = _settings;
-        DialogResult = true;
+        Close();
     }
 
     private sealed class DbRow(DatabaseConfig config) : INotifyPropertyChanged
@@ -231,6 +371,9 @@ public partial class SettingsWindow : Window
         public DatabaseConfig Config { get; } = config;
         public string Name => Config.Name;
         public string Path => Config.Path;
+
+        private string _summary = "";
+        public string Summary { get => _summary; set { _summary = value; Changed(); } }
 
         public bool Editing { get => _editing; set { _editing = value; Changed(); } }
 

@@ -131,48 +131,6 @@ public sealed class VaultTests : IDisposable
     }
 
     [Fact]
-    public void ImportWritesKeePassNativeFieldsAndSaves()
-    {
-        string path = CreateSampleDatabase();
-        using (var vdb = new VaultDatabase(new DatabaseConfig { Path = path }))
-        {
-            vdb.Unlock(Password);
-            var gmail = vdb.Entries.Single(e => e.Title == "Gmail");
-            var groups = vdb.GetGroups();
-            Assert.Contains(groups, g => g.Path.EndsWith("Email"));
-            Assert.DoesNotContain(groups, g => g.Path.Contains("Recycle"));
-
-            vdb.SaveOtpImport(
-            [
-                new OtpImportItem(new OtpSettings { Secret = RfcSecret, Issuer = "Google", Account = "ben@example.com" }, gmail.Uuid),
-                new OtpImportItem(new OtpSettings { Secret = RfcSecret, Issuer = "Discord", Account = "ben#1", Digits = 8, Period = 60, Algorithm = OtpAlgorithm.Sha512 }, null),
-            ], groups.Single(g => g.Path.EndsWith("Email")).Uuid);
-
-            Assert.True(vdb.Entries.Single(e => e.Title == "Gmail").HasOtp);
-        }
-
-        // Re-open with KeePassLib directly and check what KeePass 2 will see.
-        var key = new CompositeKey();
-        key.AddUserKey(new KcpPassword(Password));
-        var db = new PwDatabase();
-        db.Open(IOConnectionInfo.FromPath(path), key, new NullStatusLogger());
-        var all = db.RootGroup.GetEntries(true).ToList();
-        var g = all.Single(e => e.Strings.ReadSafe(PwDefs.TitleField) == "Gmail");
-        Assert.Equal("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", g.Strings.ReadSafe(KeePassOtpFields.SecretBase32));
-        Assert.Equal("gmail-pass", g.Strings.ReadSafe(PwDefs.PasswordField)); // Untouched.
-        Assert.Single(g.History);                                             // Backup kept.
-
-        var d = all.Single(e => e.Strings.ReadSafe(PwDefs.TitleField) == "Discord");
-        Assert.Equal("Email", d.ParentGroup.Name);
-        Assert.Equal("ben#1", d.Strings.ReadSafe(PwDefs.UserNameField));
-        Assert.Equal("8", d.Strings.ReadSafe(KeePassOtpFields.Length));
-        Assert.Equal("60", d.Strings.ReadSafe(KeePassOtpFields.Period));
-        Assert.Equal("HMAC-SHA-512", d.Strings.ReadSafe(KeePassOtpFields.Algorithm));
-        Assert.True(d.Strings.Get(KeePassOtpFields.SecretBase32).IsProtected);
-        db.Close();
-    }
-
-    [Fact]
     public void ReloadPicksUpOutsideChanges()
     {
         string path = CreateSampleDatabase();

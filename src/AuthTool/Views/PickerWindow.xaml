@@ -122,8 +122,8 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.Resources>
                     <DataTemplate DataType="{x:Type local:FolderRow}">
-                        <Border Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnFolderClick" Margin="-10,4,-10,-4" Padding="10,6,10,4">
-                            <Grid>
+                        <Border Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnFolderClick" Margin="-10,0" Padding="10,2">
+                            <Grid Margin="{Binding Indent}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -132,19 +132,18 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding Chevron}" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{DynamicResource TextMuted}"
                                            VerticalAlignment="Center" Width="14"/>
-                                <TextBlock Grid.Column="1" Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{DynamicResource Accent}"
+                                <TextBlock Grid.Column="1" Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{DynamicResource Accent}"
                                            VerticalAlignment="Center" Margin="2,0,8,0"/>
-                                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
-                                    <Run Text="{Binding Database, Mode=OneWay}" Foreground="{DynamicResource TextMuted}"/><Run Text="{Binding PathSuffix, Mode=OneWay}" Foreground="{DynamicResource Text}"/>
-                                </TextBlock>
-                                <Border Grid.Column="3" CornerRadius="999" Background="{DynamicResource Soft2}" Padding="7,1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Label}" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <Border Grid.Column="3" Height="18" CornerRadius="9" Background="{DynamicResource Soft2}" Padding="7,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CountText}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
                                 </Border>
                             </Grid>
                         </Border>
                     </DataTemplate>
                     <DataTemplate DataType="{x:Type local:EntryRow}">
-                        <Grid Background="Transparent" MouseLeftButtonUp="OnRowClick" Cursor="Hand">
+                        <Grid Background="Transparent" MouseLeftButtonUp="OnRowClick" MouseRightButtonUp="OnRowRightClick" Cursor="Hand" Margin="{Binding Indent}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
@@ -249,9 +248,15 @@
                         <TextBlock FontSize="12" Margin="0,0,8,0" x:Name="UnlockMore" Visibility="Collapsed" VerticalAlignment="Center">
                             <Hyperlink Click="OnShowUnlockClick" Foreground="{DynamicResource Accent}"><Run x:Name="UnlockMoreText"/></Hyperlink>
                         </TextBlock>
+                        <Button x:Name="UpdateButton" Style="{StaticResource IconButton}" Click="OnUpdateClick" Visibility="Collapsed"
+                                AutomationProperties.Name="Update available">
+                            <Ellipse Width="9" Height="9" Fill="#F59E0B"/>
+                        </Button>
                         <Button Style="{StaticResource IconButton}" Content="&#xE793;" ToolTip="Light or dark" Click="OnThemeClick" AutomationProperties.Name="Switch theme"/>
                         <Button Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Settings" Click="OnSettingsClick" AutomationProperties.Name="Settings"/>
                         <Button Style="{StaticResource IconButton}" Content="&#xE72E;" ToolTip="Lock now" Click="OnLockClick" x:Name="LockButton" AutomationProperties.Name="Lock"/>
+                        <Button Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Add a KeePass database or 2FA codes" Click="OnAddClick"
+                                AutomationProperties.Name="Add" Foreground="{DynamicResource Accent}" FontSize="15"/>
                     </StackPanel>
                 </Grid>
             </Border>

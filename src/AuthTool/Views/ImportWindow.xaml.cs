@@ -8,32 +8,28 @@ using AuthTool.Core.Import;
 using AuthTool.Core.Otp;
 using AuthTool.Core.Vault;
 using AuthTool.Services;
-using KeePassLib;
 using Microsoft.Win32;
 
 namespace AuthTool.Views;
 
 public partial class ImportWindow : Window
 {
-    private readonly VaultService _vault;
+    private readonly TwoFactorStore _store;
     private readonly ObservableCollection<ImportRow> _rows = [];
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
-    internal ImportWindow(VaultService vault)
+    /// <summary>Codes are saved to AuthTool's own 2FA store, never to a KeePass database.</summary>
+    internal ImportWindow(TwoFactorStore store)
     {
         InitializeComponent();
         ThemeManager.ApplyTitleBar(this);
-        _vault = vault;
+        _store = store;
         Grid.ItemsSource = _rows;
-        DbPicker.ItemsSource = vault.Databases.Where(d => d.IsUnlocked).ToList();
-        DbPicker.SelectedIndex = 0;
         _tick.Tick += (_, _) => { foreach (var r in _rows) r.Tick(); };
         _tick.Start();
         Closed += (_, _) => _tick.Stop();
         UpdateSaveButton();
     }
-
-    private VaultDatabase? TargetDb => DbPicker.SelectedItem as VaultDatabase;
 
     // ----- Sources -----
 
@@ -125,51 +121,35 @@ public partial class ImportWindow : Window
         {
             if (_rows.Any(r => r.Settings.Secret.AsSpan().SequenceEqual(a.Secret))) continue;
             var row = new ImportRow(a);
+            if (_store.Contains(a.Secret)) { row.Include = false; row.MarkAlreadyAdded(); }
             row.PropertyChanged += (_, _) => UpdateSaveButton();
             _rows.Add(row);
-            if (TargetDb != null) row.SetTargets(TargetDb);
         }
         UpdateSaveButton();
     }
 
-    // ----- Target -----
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private void OnDbChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-    {
-        GroupPicker.ItemsSource = null;
-        if (TargetDb is not { } db) return;
-        var groups = db.GetGroups().Select(g => new GroupItem(g.Uuid, g.Path)).ToList();
-        GroupPicker.ItemsSource = groups;
-        GroupPicker.SelectedItem = groups.FirstOrDefault(g => g.Path.EndsWith("2FA", StringComparison.OrdinalIgnoreCase)) ?? groups.FirstOrDefault();
-        foreach (var r in _rows) r.SetTargets(db);
-        UpdateSaveButton();
-    }
+    // ----- Save -----
 
     private void UpdateSaveButton()
     {
         int n = _rows.Count(r => r.Include);
-        SaveButton.IsEnabled = n > 0 && TargetDb != null;
-        SaveButton.Content = n == 0 ? "Save to KeePass" : $"Save {n} to {TargetDb?.Config.Name}";
-        if (TargetDb == null) ShowMessage("Unlock a database first (open the picker with your shortcut), then reopen this window.");
+        SaveButton.IsEnabled = n > 0;
+        SaveButton.Content = n == 0 ? "Save" : $"Save {n} code{(n == 1 ? "" : "s")}";
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (TargetDb is not { } db || GroupPicker.SelectedItem is not GroupItem group) return;
-        var items = _rows.Where(r => r.Include).Select(r => r.ToImportItem()).ToList();
-        if (items.Count == 0) return;
-
-        var overwrite = _rows.Where(r => r.Include && r.Target?.Existing is { HasOtp: true }).ToList();
-        if (overwrite.Count > 0 && MessageBox.Show(this,
-                $"{overwrite.Count} entr{(overwrite.Count == 1 ? "y already has" : "ies already have")} a 2FA code. Replace {(overwrite.Count == 1 ? "it" : "them")}? KeePass keeps the old version in the entry's history.",
-                "Replace 2FA codes?", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-
+        var chosen = _rows.Where(r => r.Include).ToList();
+        if (chosen.Count == 0) return;
         try
         {
-            db.SaveOtpImport(items, group.Uuid);
-            foreach (var r in _rows.Where(r => r.Include).ToList()) _rows.Remove(r);
-            ShowMessage($"Saved {items.Count} to {db.Config.Name}. If KeePass has this file open, it will offer to synchronize when you next save there; choose Synchronize.");
-            foreach (var r in _rows) r.SetTargets(db);
+            int added = _store.Add(chosen.Select(r => r.ToSettings()));
+            foreach (var r in chosen) _rows.Remove(r);
+            int skipped = chosen.Count - added;
+            ShowMessage($"Saved {added} code{(added == 1 ? "" : "s")} to AuthTool's 2FA codes." +
+                (skipped > 0 ? $" {skipped} {(skipped == 1 ? "was" : "were")} already there." : ""));
             UpdateSaveButton();
         }
         catch (Exception ex)
@@ -184,15 +164,10 @@ public partial class ImportWindow : Window
         MessagesBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private sealed record GroupItem(PwUuid Uuid, string Path);
-
-    public sealed record SaveTarget(string Label, VaultEntry? Existing);
-
     public sealed class ImportRow : INotifyPropertyChanged
     {
         private bool _include = true;
         private string _issuer, _account, _code = "", _note = "";
-        private SaveTarget? _target;
 
         public ImportRow(OtpSettings s)
         {
@@ -208,8 +183,6 @@ public partial class ImportWindow : Window
         public string Account { get => _account; set => Set(ref _account, value); }
         public string Code { get => _code; private set => Set(ref _code, value); }
         public string Note { get => _note; private set => Set(ref _note, value); }
-        public ObservableCollection<SaveTarget> Targets { get; } = [];
-        public SaveTarget? Target { get => _target; set { if (Set(ref _target, value)) UpdateNote(); } }
 
         public void Tick()
         {
@@ -217,56 +190,9 @@ public partial class ImportWindow : Window
             catch (Exception) { Code = "invalid"; }
         }
 
-        public void SetTargets(VaultDatabase db)
-        {
-            Targets.Clear();
-            var newEntry = new SaveTarget("New entry", null);
-            Targets.Add(newEntry);
+        public void MarkAlreadyAdded() => Note = "Already in AuthTool";
 
-            var entries = db.Entries.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-            foreach (var e in entries)
-                Targets.Add(new SaveTarget($"{e.Title}{(e.UserName.Length > 0 ? $" ({e.UserName})" : "")}{(e.GroupPath.Length > 0 ? $" · {e.GroupPath}" : "")}", e));
-
-            var already = entries.FirstOrDefault(e => e.Otp != null && e.Otp.Secret.AsSpan().SequenceEqual(Settings.Secret));
-            if (already != null)
-            {
-                Target = Targets.First(t => t.Existing == already);
-                Include = false;
-                Note = "Already in KeePass";
-                return;
-            }
-            Target = Targets.Skip(1).Where(t => t.Existing is { } e && Matches(e)).OrderByDescending(t => Score(t.Existing!)).FirstOrDefault() ?? newEntry;
-        }
-
-        private bool Matches(VaultEntry e) => Score(e) > 0;
-
-        private int Score(VaultEntry e)
-        {
-            string issuer = Issuer.Trim();
-            if (issuer.Length < 2) return 0;
-            int s = 0;
-            if (e.Title.Equals(issuer, StringComparison.OrdinalIgnoreCase)) s += 10;
-            else if (e.Title.Contains(issuer, StringComparison.OrdinalIgnoreCase) ||
-                     (e.Title.Length >= 3 && issuer.Contains(e.Title, StringComparison.OrdinalIgnoreCase))) s += 6;
-            else if (e.Url.Contains(issuer.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)) s += 5;
-            else return 0;
-            if (Account.Length > 0 && e.UserName.Equals(Account, StringComparison.OrdinalIgnoreCase)) s += 5;
-            return s;
-        }
-
-        private void UpdateNote()
-        {
-            if (Note == "Already in KeePass") return;
-            Note = Target?.Existing is { HasOtp: true } ? "Replaces its 2FA code"
-                 : Target?.Existing != null ? "Adds 2FA to this entry"
-                 : "";
-        }
-
-        public OtpImportItem ToImportItem()
-        {
-            var s = Settings with { Issuer = Issuer.Trim(), Account = Account.Trim() };
-            return new OtpImportItem(s, Target?.Existing?.Uuid);
-        }
+        public OtpSettings ToSettings() => Settings with { Issuer = Issuer.Trim(), Account = Account.Trim() };
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

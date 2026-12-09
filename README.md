@@ -1,16 +1,35 @@
 # AuthTool
 
-A small Windows tray app that puts your **KeePass passwords and 2FA codes** one shortcut away.
-Press the shortcut (mapped to the thumb button on an MX Master through Logi Options+), search, and
-click: the password or the current 2FA code goes to the clipboard.
+**[Website and download](https://benjaminhk12.github.io/AuthTool/)**
 
-- Reads your KeePass 2 `.kdbx` files directly. Several databases at once.
-- 2FA codes use KeePass 2's own TOTP fields (`TimeOtp-Secret-Base32` and friends), so codes you add
-  here also work in KeePass's `{TIMEOTP}` placeholder, and codes set up in KeePass show up here.
-  Also reads the KeePassXC `otp` field and the older KeeTrayTOTP plugin fields.
-- **Add 2FA codes** window imports from Google Authenticator's export QR codes, the Authenticator
-  Chrome extension (backup file or QR on screen), any `otpauth://` link, or a secret typed by hand.
+A small Windows tray app that puts your **passwords and 2FA codes**, from several sources, one shortcut away.
+Press the shortcut, search, and click: the password or the current 2FA code goes to the clipboard.
+
+- **Sources** sit side by side and are never merged:
+  - **KeePass databases** (`.kdbx`), read-only; KeePass stays the editor. Several at once. 2FA codes
+    already stored in a KeePass entry are shown too (KeePass 2's `TimeOtp-*` fields, KeePassXC's `otp`
+    field and the older KeeTrayTOTP fields), but AuthTool never writes to KeePass.
+  - **2FA codes**: AuthTool's own store, kept apart from KeePass in
+    `%AppData%\AuthTool\2fa.dat`, encrypted to your Windows account (DPAPI). Codes come in from
+    Google Authenticator's export QR codes, the Authenticator Chrome extension (backup file or QR on
+    screen), any `otpauth://` link, or a secret typed by hand.
+- One **+ Add** button (in the picker, Settings and the tray menu) adds a KeePass database or 2FA codes.
+- In the picker each source is a folder, closed until you open it (Enter, → or click). With only one
+  source, or a folder holding just one subfolder, that level is skipped.
+- AuthTool's 2FA codes can be renamed, filed in folders and deleted: right-click one in the picker.
+- **Back up** the 2FA codes from Settings: a password-protected `.authtool2fa` file that any PC can restore.
 - Light and dark themes (or follow Windows).
+- Installs itself for the current user and updates itself from GitHub releases, quietly: an orange dot
+  on the tray icon and in the picker says an update is ready.
+
+## Installing
+
+Download `AuthTool.exe` from the [latest release](https://github.com/benjaminhk12/AuthTool/releases/latest)
+and run it. It needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+(Windows shows a download link if it's missing). Choose **Install**: it copies itself to
+`%LocalAppData%\Programs\AuthTool` (no administrator rights), adds a Start-menu shortcut and starts at
+sign-in. Choose **No** to run it without installing, or start it with `--portable`.
+Uninstall from Settings > Apps; you're asked whether to keep the settings and 2FA codes.
 
 ## Using it
 
@@ -19,15 +38,13 @@ click: the password or the current 2FA code goes to the clipboard.
 | `Ctrl+Alt+K` (default) | Open the picker. Change it in Settings. |
 | Type | Search title, user name, URL, group |
 | `↑` `↓` | Move |
+| `→` `←` / `Enter` on a folder | Open / close it |
 | `Enter` / click the row | Copy password (or the code if there is no password) |
 | Eye button | Show or hide the password in the row |
 | `Shift+Enter` / click the code | Copy the current 2FA code |
 | `Ctrl+B` | Copy user name |
 | `Alt+1` `Alt+2` `Alt+3` | All / Passwords / 2FA codes |
 | `Esc` | Close |
-
-**Logi Options+:** select the MX Master, click the thumb (gesture) button, choose
-**Keyboard shortcut**, and press `Ctrl+Alt+K` (or whatever you set in Settings).
 
 ## How unlocking works
 
@@ -36,12 +53,15 @@ click: the password or the current 2FA code goes to the clipboard.
 2. With **Remember master passwords** on (the default), the password is saved encrypted with Windows
    DPAPI for your Windows account (`%AppData%\AuthTool\credentials.dat`). After that the databases open
    with no prompt, including after a restart.
-3. If AuthTool locks (the optional idle timer, the optional "lock when Windows locks", or the Lock
+3. AuthTool's own 2FA codes open the same way: silently, and after a lock with Windows Hello.
+4. If AuthTool locks (the optional idle timer, the optional "lock when Windows locks", or the Lock
    button), reopening it asks for **Windows Hello** (fingerprint, face or PIN) instead of the password.
    If Hello isn't set up, it asks for the master password.
-4. **Forget saved** in Settings deletes the saved passwords.
+5. **Forget saved** in Settings deletes the saved passwords.
 
-Be aware that DPAPI ties the saved passwords to your Windows account. Malware running as you could
+Be aware that DPAPI ties the saved passwords and the 2FA codes to your Windows account: a new PC or a
+reset Windows profile can't read `2fa.dat`. Use **Back up** in Settings (Settings shows when the codes
+have changed since the last backup). Malware running as you could
 decrypt them, the same as with browser-saved passwords. The Windows Hello prompt protects against
 someone at your unlocked PC, not against malware. If you want neither, turn off **Remember master
 passwords** and type the password each time it locks.
@@ -56,17 +76,34 @@ Requires the .NET 10 SDK.
 ```powershell
 dotnet test tests/AuthTool.Tests
 dotnet run --project src/AuthTool
-# Single-file build:
-dotnet publish src/AuthTool -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+# Single-file build (about 1.3 MB; uses the .NET 10 Desktop Runtime on the PC):
+dotnet publish src/AuthTool -c Release -r win-x64 -p:PublishSingleFile=true -o publish
 ```
+
+## Releasing
+
+```powershell
+./build/release.ps1 -Version 0.2.0                                   # Build and check only.
+./build/release.ps1 -Version 0.2.0 -Publish -Notes "What changed"    # Also create the GitHub release.
+```
+
+The release holds `AuthTool.exe` and `AuthTool.exe.sha256`; installed copies find it through the GitHub
+API and check the checksum before installing. **Code signing** is optional: set the User environment
+variable `AUTHTOOL_SIGN_THUMBPRINT` (a certificate in your store), or `AUTHTOOL_SIGN_DLIB` and
+`AUTHTOOL_SIGN_METADATA` (Azure Artifact Signing). Once releases are signed, AuthTool only accepts updates
+signed by the same publisher.
+
+The website is `docs/` (GitHub Pages). `./build/screenshots.ps1` regenerates its screenshots from made-up
+demo data (`tools/DemoData`), never from your own databases.
 
 ## Layout
 
 - `src/KeePassLib` - official KeePassLib 2.57.1 source, built for .NET 10. See `README-PORT.md` for the
   small, marked changes.
 - `src/AuthTool.Core` - TOTP, import parsers, KeePass database access. No UI; tested on any OS.
-- `src/AuthTool` - the WPF tray app.
-- `tests/AuthTool.Tests` - RFC 6238 vectors, import formats, real `.kdbx` round trips.
+- `src/AuthTool` - the WPF tray app, its installer and updater.
+- `tests/AuthTool.Tests` - RFC 6238 vectors, import formats, real `.kdbx` round trips, the 2FA store and backups.
+- `build/` - release and screenshot scripts. `tools/DemoData` - demo data for screenshots. `docs/` - the website.
 
 ## Licence
 

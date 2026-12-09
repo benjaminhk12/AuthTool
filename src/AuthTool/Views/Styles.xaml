@@ -135,9 +135,10 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="b" CornerRadius="999" Padding="12,4" BorderThickness="1"
+                    <!-- WPF doesn't clamp CornerRadius like CSS: it must be exactly half the height for a pill. -->
+                    <Border x:Name="b" Height="28" CornerRadius="14" Padding="12,0" BorderThickness="1"
                             BorderBrush="{DynamicResource Line}" Background="Transparent">
-                        <ContentPresenter/>
+                        <ContentPresenter VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
@@ -370,6 +371,47 @@
                         </Trigger>
                     </Style.Triggers>
                 </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Menus (the Add menu) -->
+    <Style x:Key="MenuStyle" TargetType="ContextMenu">
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <!-- Margin leaves room for the shadow inside the popup. -->
+                    <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                            CornerRadius="10" Padding="4" Margin="10,4,10,14" MinWidth="230">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Color="{DynamicResource ShadowColor}" Opacity="0.25"/>
+                        </Border.Effect>
+                        <StackPanel IsItemsHost="True"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="MenuItemStyle" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="b" Background="Transparent" CornerRadius="7" Padding="10,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource IconFont}" FontSize="14" Width="22"
+                                       Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" Margin="6,0,0,0" FontSize="13" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="b" Property="Background" Value="{DynamicResource Soft}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
