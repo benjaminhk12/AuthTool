@@ -103,20 +103,20 @@ public partial class PickerWindow : Window
             HelloMode.Visibility = hello ? Visibility.Visible : Visibility.Collapsed;
             PasswordMode.Visibility = hello ? Visibility.Collapsed : Visibility.Visible;
             UnlockIcon.Text = hello ? "\uE928" : "\uE72E";
+            // AuthTool pulls several sources together, so the lock screen doesn't list them. A source is only
+            // named when you need to know which master password to type.
+            UnlockTitle.Text = "Unlock";
             string names = shown.Count == 2 ? $"{shown[0].Config.Name} and {shown[1].Config.Name}"
                 : string.Join(", ", shown.Select(d => d.Config.Name));
-            UnlockTitle.Text = $"Unlock {names}";
             UnlockDetail.Text = hello
-                ? "Use your fingerprint, face or PIN."
-                : shown.Count > 1
-                    ? "One password is tried on all of them. It's remembered on this PC, so you only type it once."
-                    : "Enter the master password. It's remembered on this PC, so you only type it once.";
-            if (!hello && !_helloAvailable && _unlock.HelloRequired && _unlock.AnythingToOpenSilently)
-                UnlockDetail.Text = "Windows Hello isn't set up on this PC, so enter the master password.";
+                ? "Sign in to unlock."
+                : !_helloAvailable && _unlock.HelloRequired && _unlock.AnythingToOpenSilently
+                    ? "Sign in to unlock. Windows Hello isn't set up on this PC, so enter your master password."
+                    : $"Sign in to unlock with the master password for {names}. It's remembered on this PC, so you only type it once.";
         }
 
         UnlockMore.Visibility = !showUnlock && locked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UnlockMoreText.Text = locked.Count == 1 ? $"Unlock {locked[0].Config.Name}" : $"Unlock {locked.Count} more";
+        UnlockMoreText.Text = "Unlock more";
         LockButton.Visibility = anyUnlocked ? Visibility.Visible : Visibility.Collapsed;
 
         ApplyFilter();
