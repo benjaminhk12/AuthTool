@@ -251,15 +251,28 @@ public partial class PickerWindow : Window
         _anchor = pt;
         _anchorWork = info.rcWork;
         _anchored = true;
+
+        // Choose below or above the pointer once, for the tallest the picker can get (the list at its full
+        // height), so opening a folder later never flips it to the other side.
+        double growDip = Results.Visibility == Visibility.Visible ? Math.Max(0, Results.MaxHeight - Results.ActualHeight) : Results.MaxHeight;
+        int tallest = (int)Math.Round((heightDip + growDip) * dpi.DpiScaleY);
+        int roomBelow = info.rcWork.Bottom - (pt.Y + 8), roomAbove = pt.Y - 8 - info.rcWork.Top;
+        _placedAbove = tallest > roomBelow && roomAbove > roomBelow;
         PlaceAtAnchor((int)Math.Round(Width * dpi.DpiScaleX), (int)Math.Round(heightDip * dpi.DpiScaleY));
     }
 
+    private bool _placedAbove;
+
+    /// <summary>
+    /// Below the pointer the top edge stays put and the picker grows downward; above it the bottom edge
+    /// stays put and it grows upward. Either way it's kept on screen.
+    /// </summary>
     private void PlaceAtAnchor(int w, int h)
     {
         var work = _anchorWork;
         int x = Math.Clamp(_anchor.X - w / 2, work.Left, Math.Max(work.Left, work.Right - w));
-        int y = _anchor.Y + 8;
-        if (y + h > work.Bottom) y = Math.Max(work.Top, _anchor.Y - h - 8);
+        int y = _placedAbove ? _anchor.Y - 8 - h : _anchor.Y + 8;
+        y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - h));
         Win32.SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, x, y, 0, 0,
             Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }

@@ -63,6 +63,50 @@ internal static class Dialogs
         return result;
     }
 
+    /// <summary>
+    /// A message with the AuthTool icon and up to three buttons; returns the index of the button pressed,
+    /// or -1 if the window was closed. The first button is the main (default) one.
+    /// </summary>
+    public static int Ask(Window? owner, string heading, string message, params string[] buttons)
+    {
+        var w = NewWindow(owner, "AuthTool");
+        w.Width = 480;
+        var panel = new StackPanel { Margin = new Thickness(28, 24, 28, 20) };
+        var top = new DockPanel { LastChildFill = true };
+        var icon = new System.Windows.Controls.Image
+        {
+            Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app.ico")),
+            Width = 40, Height = 40, Margin = new Thickness(0, 2, 16, 0), VerticalAlignment = VerticalAlignment.Top,
+        };
+        DockPanel.SetDock(icon, Dock.Left);
+        top.Children.Add(icon);
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock { Text = heading, Style = Style("H1"), FontSize = 19, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = message, Style = Style("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        top.Children.Add(text);
+        panel.Children.Add(top);
+
+        int result = -1;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
+        for (int i = buttons.Length - 1; i >= 0; i--)
+        {
+            int index = i;
+            var b = new Button
+            {
+                Content = buttons[i],
+                Style = Style(i == 0 ? "PrimaryButton" : "GhostButton"),
+                Margin = new Thickness(i == buttons.Length - 1 ? 0 : 0, 0, i == 0 ? 0 : 8, 0),
+                IsDefault = i == 0,
+            };
+            b.Click += (_, _) => { result = index; w.Close(); };
+            row.Children.Add(b);
+        }
+        panel.Children.Add(row);
+        w.Content = panel;
+        w.ShowDialog();
+        return result;
+    }
+
     private static Window NewWindow(Window? owner, string title)
     {
         var w = new Window
@@ -75,6 +119,7 @@ internal static class Dialogs
             Owner = owner,
             ShowInTaskbar = owner == null,
             Style = Style("AppWindow"),
+            Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app.ico")),
         };
         ThemeManager.ApplyTitleBar(w);
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; w.Close(); } };

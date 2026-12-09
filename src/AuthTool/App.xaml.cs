@@ -93,7 +93,9 @@ public partial class App : Application
 
         bool background = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
         if (e.Args.Contains("--updated", StringComparer.OrdinalIgnoreCase))
-            _tray.ShowBalloon($"AuthTool updated to {Installer.CurrentVersionText}.");
+            Dispatcher.BeginInvoke(() => Dialogs.Ask(null, $"AuthTool updated to {Installer.CurrentVersionText}",
+                "You're on the latest version. Everything is where you left it.", "OK"));
+        else if (e.Args.Contains(Installer.SetupArg, StringComparer.OrdinalIgnoreCase)) OpenSettings(firstRun: true);
         else if (_settings.Databases.Count == 0 && _vault.TwoFactor?.FilePath is { } p && !System.IO.File.Exists(p)) OpenSettings(firstRun: true);
         else if (!background) _tray.ShowBalloon($"AuthTool is running. Press {_settings.Hotkey} to open it.");
 
@@ -154,14 +156,17 @@ public partial class App : Application
     {
         if (AppSettings.IsDemo || !Installer.IsReleaseBuild || Installer.IsRunningInstalled
             || args.Contains(Installer.PortableArg, StringComparer.OrdinalIgnoreCase)) return false;
-        string question = Installer.IsInstalled
-            ? $"AuthTool is already installed. Replace it with this copy (version {Installer.CurrentVersionText})?"
-            : "Install AuthTool for your Windows account?\n\nIt goes in your user folder (no administrator needed), " +
-              "gets a Start-menu shortcut and starts when you sign in. Uninstall it any time from Settings > Apps.";
-        var answer = MessageBox.Show(question + "\n\nChoose No to just run this copy.", "AuthTool",
-            MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
-        if (answer == MessageBoxResult.Cancel) return true;
-        if (answer == MessageBoxResult.No) return false;
+        ThemeManager.Apply(AppSettings.Load().Theme);
+        int answer = Installer.IsInstalled
+            ? Dialogs.Ask(null, "AuthTool is already installed",
+                $"Replace the installed copy with this one (version {Installer.CurrentVersionText})? Your settings and 2FA codes stay as they are.",
+                "Replace", "Just run this copy", "Cancel")
+            : Dialogs.Ask(null, "Install AuthTool?",
+                "It installs for your Windows account only (no administrator rights), adds a Start-menu shortcut and " +
+                "starts when you sign in. Uninstall it any time from Settings > Apps.",
+                "Install", "Just run it", "Cancel");
+        if (answer == 1) return false;
+        if (answer != 0) return true;
         return RunInstall(update: false);
     }
 
@@ -174,28 +179,29 @@ public partial class App : Application
             var settings = AppSettings.Load();
             Installer.Install(settings.StartWithWindows);
             WaitForRunningCopyToExit();
-            Installer.LaunchInstalled(update ? "--updated" : "");
+            // A fresh install opens Settings so the sources can be set up; an update says so once.
+            Installer.LaunchInstalled(update ? "--updated" : Installer.IsFirstInstallLaunch ? Installer.SetupArg : "");
             return true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show("AuthTool couldn't be installed: " + ex.Message, "AuthTool", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Ask(null, "AuthTool couldn't be installed", ex.Message, "OK");
             return true;
         }
     }
 
     private static void RunUninstall()
     {
-        if (MessageBox.Show("Uninstall AuthTool?\n\nYour KeePass databases aren't touched.", "Uninstall AuthTool",
-                MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
-        bool deleteData = MessageBox.Show(
-            "Also delete AuthTool's settings and its 2FA codes?\n\nChoose No to keep them for a reinstall. " +
-            "If you choose Yes, codes you haven't backed up are gone for good.",
-            "Uninstall AuthTool", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        ThemeManager.Apply(AppSettings.Load().Theme);
+        if (Dialogs.Ask(null, "Uninstall AuthTool?", "Your KeePass databases aren't touched.", "Uninstall", "Cancel") != 0) return;
+        int keep = Dialogs.Ask(null, "Keep your settings and 2FA codes?",
+            "Keep them for a reinstall, or delete them. Deleted 2FA codes you haven't backed up are gone for good.",
+            "Keep them", "Delete them");
+        if (keep < 0) return;
         AskRunningCopyToExit();
         WaitForRunningCopyToExit();
-        Installer.Uninstall(deleteData);
-        MessageBox.Show("AuthTool has been uninstalled.", "AuthTool", MessageBoxButton.OK, MessageBoxImage.Information);
+        Installer.Uninstall(deleteData: keep == 1);
+        Dialogs.Ask(null, "AuthTool has been uninstalled", "Thanks for using it.", "OK");
     }
 
     private static void AskRunningCopyToExit()

@@ -12,7 +12,7 @@ namespace AuthTool.Services;
 /// </summary>
 internal static class Installer
 {
-    public const string InstallArg = "--install", UninstallArg = "--uninstall", PortableArg = "--portable";
+    public const string InstallArg = "--install", UninstallArg = "--uninstall", PortableArg = "--portable", SetupArg = "--setup";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AuthTool";
 
     public static string InstallDir =>
@@ -29,6 +29,9 @@ internal static class Installer
 
     public static bool IsInstalled => File.Exists(InstalledExe);
 
+    /// <summary>True when Install() put AuthTool here for the first time (so Settings opens for setting it up).</summary>
+    public static bool IsFirstInstallLaunch { get; private set; }
+
     /// <summary>
     /// A published single-file exe (no AuthTool.dll beside it). Development builds aren't offered an install.
     /// </summary>
@@ -42,6 +45,7 @@ internal static class Installer
     public static void Install(bool startWithWindows)
     {
         string source = Environment.ProcessPath ?? throw new InvalidOperationException("Can't find AuthTool.exe.");
+        IsFirstInstallLaunch = !File.Exists(InstalledExe);
         Directory.CreateDirectory(InstallDir);
         if (!IsRunningInstalled)
         {
