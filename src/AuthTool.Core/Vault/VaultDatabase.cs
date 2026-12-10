@@ -15,6 +15,14 @@ public sealed class VaultDatabase : IEntrySource, IDisposable
 
     public VaultDatabase(DatabaseConfig config) => Config = config;
 
+    // KeePassLib fills its cipher and key-derivation lists on first use without locking; fill them once here,
+    // before databases open in parallel.
+    static VaultDatabase()
+    {
+        _ = KeePassLib.Cryptography.KeyDerivation.KdfPool.Engines.Count();
+        _ = KeePassLib.Cryptography.Cipher.CipherPool.GlobalPool;
+    }
+
     public DatabaseConfig Config { get; }
     public string SourceKey => Config.Path;
     public string Name => Config.Name;

@@ -53,18 +53,27 @@ Uninstall from Settings > Apps; you're asked whether to keep the settings and 2F
 2. With **Remember master passwords** on (the default), the password is saved encrypted with Windows
    DPAPI for your Windows account (`%AppData%\AuthTool\credentials.dat`). After that the databases open
    with no prompt, including after a restart.
-3. AuthTool's own 2FA codes open the same way: silently, and after a lock with Windows Hello.
+3. AuthTool's own 2FA codes open the same way.
 4. If AuthTool locks (the optional idle timer, the optional "lock when Windows locks", or the Lock
    button), reopening it asks for **Windows Hello** (fingerprint, face or PIN) instead of the password.
    If Hello isn't set up, it asks for the master password.
 5. **Forget saved** in Settings deletes the saved passwords.
 
-Be aware that DPAPI ties the saved passwords and the 2FA codes to your Windows account: a new PC or a
-reset Windows profile can't read `2fa.dat`. Use **Back up** in Settings (Settings shows when the codes
-have changed since the last backup). Malware running as you could
-decrypt them, the same as with browser-saved passwords. The Windows Hello prompt protects against
-someone at your unlocked PC, not against malware. If you want neither, turn off **Remember master
-passwords** and type the password each time it locks.
+You choose the level of protection:
+
+| Setting | Saved passwords and 2FA codes | Comparable to |
+|---|---|---|
+| Locking off | Encrypted to your Windows account (DPAPI). Open by themselves when you sign in. | Browser-saved passwords |
+| Lock after idle, or when Windows locks | Also encrypted with a **Windows Hello key** (kept in the TPM where there is one). Nothing saved opens without fingerprint, face or PIN, including after a restart. | Stronger than a browser |
+| Remember master passwords off | Nothing saved; you type the master password each time it locks. | KeePass itself |
+
+With locking off, any program running as you could decrypt the saved secrets, the same as with
+browser-saved passwords. With locking on, such a program gets only ciphertext unless you approve a
+Windows Hello prompt; while AuthTool is unlocked the secrets are in its memory, as with any password manager.
+
+Use **Back up** in Settings for the 2FA codes (Settings shows when they have changed since the last
+backup). A new PC, a reset Windows profile or a reset Windows Hello can't read `2fa.dat`; the codes then
+come back only from a backup.
 
 The clipboard is cleared after 20 seconds by default (only if it still holds what AuthTool put there).
 Copied secrets are marked so they stay out of Windows clipboard history (Win+V) and cloud clipboard sync.

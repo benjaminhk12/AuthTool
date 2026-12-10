@@ -172,7 +172,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="Remember master passwords" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Muted}" Text="Type each one once. They're encrypted to your Windows account, and Windows Hello unlocks after AuthTool locks."/>
+                                <TextBlock Style="{StaticResource Muted}" Text="Type each one once. They're encrypted to your Windows account."/>
                             </StackPanel>
                             <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Forget saved" Click="OnForgetClick" Padding="12,5" Margin="12,0"/>
                             <CheckBox Grid.Column="2" x:Name="RememberPasswords" Style="{StaticResource Switch}" AutomationProperties.Name="Remember master passwords"/>
@@ -195,7 +195,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="Lock after a period of no use" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Muted}" Text="Off: stays unlocked until you lock it. When locked, Windows Hello opens it again."/>
+                                <TextBlock Style="{StaticResource Muted}" Text="Off: stays unlocked until you lock it. When locked, Windows Hello opens it again. While AuthTool is set to lock, saved passwords and 2FA codes are encrypted with Windows Hello, so they need it after a restart too."/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0" x:Name="LockMinutesPanel">
                                 <TextBox x:Name="LockMinutes" Style="{StaticResource Field}" Width="56" HorizontalContentAlignment="Center" AutomationProperties.Name="Minutes"/>
@@ -208,7 +208,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="Lock when Windows locks or sleeps" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Muted}" Text="Win+L, sleep and sign-out lock AuthTool too."/>
+                                <TextBlock Style="{StaticResource Muted}" Text="Win+L, sleep and sign-out lock AuthTool too. Saved passwords and 2FA codes then need Windows Hello, after a restart too."/>
                             </StackPanel>
                             <CheckBox Grid.Column="1" x:Name="LockOnWindowsLock" Style="{StaticResource Switch}" AutomationProperties.Name="Lock when Windows locks"/>
                         </Grid>

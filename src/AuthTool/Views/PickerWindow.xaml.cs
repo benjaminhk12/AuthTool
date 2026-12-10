@@ -292,13 +292,24 @@ public partial class PickerWindow : Window
         _busy = true; // Keeps the picker open while the Windows Hello dialog has focus.
         HelloButton.IsEnabled = false;
         HelloButtonText.Text = "Waiting for Windows Hello…";
+        // After Hello: say what's opening (each KeePass database takes a moment to open).
+        var progress = new Progress<string>(text =>
+        {
+            HelloButton.Visibility = UsePasswordLink.Visibility = Visibility.Collapsed;
+            UnlockProgress.Visibility = Visibility.Visible;
+            UnlockProgressText.Text = text;
+        });
         WindowsHello.Result result;
-        try { result = await _unlock.UnlockSavedWithHelloAsync(new WindowInteropHelper(this).Handle); }
+        Topmost = false; // Or the Windows Hello prompt can end up behind the popup.
+        try { result = await _unlock.UnlockSavedWithHelloAsync(new WindowInteropHelper(this).Handle, progress); }
         finally
         {
+            Topmost = true;
             _busy = false;
             HelloButton.IsEnabled = true;
             HelloButtonText.Text = "Unlock with Windows Hello";
+            HelloButton.Visibility = UsePasswordLink.Visibility = Visibility.Visible;
+            UnlockProgress.Visibility = Visibility.Collapsed;
         }
 
         Activate();
@@ -307,6 +318,21 @@ public partial class PickerWindow : Window
         if (result == WindowsHello.Result.Verified) { _onActivity(); _unlockRequested = false; }
         Refresh();
         UnlockError.Visibility = Visibility.Collapsed;
+        if (_unlock.LastHelloProblem == HelloSignStatus.KeyMissing)
+        {
+            _busy = true; // Keeps the picker open behind the question.
+            bool reset;
+            try { reset = await ((App)Application.Current).OfferHelloResetAsync(this); }
+            finally { _busy = false; }
+            _helloAvailable = await WindowsHello.IsAvailableAsync();
+            if (!reset)
+            {
+                UnlockError.Text = "Saved passwords and 2FA codes can't be read until you reset. You can still type a master password.";
+                UnlockError.Visibility = Visibility.Visible;
+            }
+            Refresh();
+            Activate();
+        }
         FocusInput();
     }
 

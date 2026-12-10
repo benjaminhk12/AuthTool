@@ -228,6 +228,17 @@ public sealed class TwoFactorStore(string path, ISecretProtector protector) : IE
     public static string NormalizeFolder(string? folder) =>
         string.Join(FolderSeparator, (folder ?? "").Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
+    /// <summary>Writes the file again, e.g. after the protection changed. False if the codes aren't open.</summary>
+    public bool Rewrite()
+    {
+        lock (_gate)
+        {
+            if (_data == null) return false;
+            SaveNoLock();
+            return true;
+        }
+    }
+
     private void SaveNoLock()
     {
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(_data, Json);

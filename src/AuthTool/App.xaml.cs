@@ -68,8 +68,9 @@ public partial class App : Application
 
         _settings = AppSettings.Load();
         ThemeManager.Initialize(_settings.Theme);
-        _vault.SetTwoFactor(new TwoFactorStore(System.IO.Path.Combine(AppSettings.Folder, "2fa.dat"), new DpapiProtector()));
-        _unlock = new UnlockService(_vault, new CredentialStore(), () => _settings);
+        var hello = new HelloLock(System.IO.Path.Combine(AppSettings.Folder, "hello.dat"), new HelloKey());
+        _vault.SetTwoFactor(new TwoFactorStore(System.IO.Path.Combine(AppSettings.Folder, "2fa.dat"), new HelloAwareProtector(new DpapiProtector(), hello)));
+        _unlock = new UnlockService(_vault, new CredentialStore(hello), hello, () => _settings);
         _hotkey = new HotkeyManager();
         _hotkey.Pressed += (_, _) => ShowPicker();
         _picker = new PickerWindow(_vault, _unlock, _clipboard, MarkActivity, () => OpenSettings(false), ToggleTheme,
@@ -84,7 +85,7 @@ public partial class App : Application
         _vault.Changed += (_, _) => Dispatcher.BeginInvoke(() => _tray?.SetLocked(!_vault.AnyUnlocked));
 
         ApplySettings(reconfigureDatabases: true);
-        Task.Run(_unlock.UnlockSaved); // Remembered passwords open silently at start-up.
+        Task.Run(() => _unlock.UnlockSaved()); // Remembered passwords open silently at start-up (not with Hello protection).
 
         _idleTimer.Tick += (_, _) => CheckIdle();
         _idleTimer.Start();
@@ -400,6 +401,7 @@ public partial class App : Application
                 if (_settings.CheckForUpdates && Installer.IsReleaseBuild && !AppSettings.IsDemo) _updateTimer.Start();
                 else _updateTimer.Stop();
                 UnlockAfterSettings(silentAll: dbChanged && !wasHelloRequired);
+                _ = SyncHelloProtectionAsync();
                 if (firstRun) _tray?.ShowBalloon($"Ready. Press {_settings.Hotkey} to open the picker.");
             }
             else
@@ -444,9 +446,43 @@ public partial class App : Application
             foreach (var d in _vault.Locked.ToList())
             {
                 if (pending.TryGetValue(d.Config.Path, out var pw)) d.TryUnlock(pw);
-                else if (silentAll && (!d.Config.UsePassword || store.Has(d.Config.Path))) d.TryUnlock(d.Config.UsePassword ? store.Load(d.Config.Path) : null);
+                else if (silentAll && (!d.Config.UsePassword || store.Has(d.Config.Path)))
+                {
+                    try { d.TryUnlock(d.Config.UsePassword ? store.Load(d.Config.Path) : null); }
+                    catch (InvalidOperationException) { } // Locked with Windows Hello meanwhile.
+                }
             }
         });
+    }
+
+    /// <summary>
+    /// Locking on means the saved secrets need Windows Hello; off means they don't. Applied after Settings is
+    /// saved (with a Windows Hello prompt when it's turned on).
+    /// </summary>
+    private async Task SyncHelloProtectionAsync()
+    {
+        if (_unlock.WantsHelloProtection && !_unlock.HelloProtected && !await WindowsHello.IsAvailableAsync()) return;
+        string? error;
+        try { error = await _unlock.SyncHelloProtectionAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+        if (error != null) _tray?.ShowBalloon(error);
+        else if (_unlock.HelloProtected) _tray?.ShowBalloon("Saved passwords and 2FA codes now need Windows Hello to open.");
+    }
+
+    /// <summary>
+    /// The Windows Hello key is gone (Hello was reset): asks, then forgets the saved passwords and sets the
+    /// unreadable 2FA file aside. True if it reset.
+    /// </summary>
+    internal async Task<bool> OfferHelloResetAsync(Window owner)
+    {
+        int choice = Dialogs.Ask(owner, "Your Windows Hello key is gone",
+            "Windows Hello was probably reset, so AuthTool's saved master passwords and 2FA codes can't be read any more.\n\n" +
+            "Reset forgets the saved master passwords (you type each one again) and sets the unreadable 2FA file aside. " +
+            "Restore your 2FA codes from a backup afterwards.", "Reset", "Not now");
+        if (choice != 0) return false;
+        await _unlock.ResetLostHelloProtectionAsync();
+        _vault.TwoFactor?.TryUnlock(); // A fresh, empty store.
+        return true;
     }
 
     /// <summary>Opens the Add 2FA codes window (over Settings when opened from there). Codes go to AuthTool's own store.</summary>

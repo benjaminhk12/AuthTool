@@ -72,7 +72,12 @@
                             <TextBlock x:Name="HelloButtonText" Text="Unlock with Windows Hello"/>
                         </StackPanel>
                     </Button>
-                    <TextBlock HorizontalAlignment="Center" Margin="0,10,0,0" FontSize="12">
+                    <StackPanel x:Name="UnlockProgress" Margin="0,12,0,0" Visibility="Collapsed" Width="260">
+                        <ProgressBar IsIndeterminate="True" Height="3" BorderThickness="0"
+                                     Background="{DynamicResource Soft2}" Foreground="{DynamicResource Accent}"/>
+                        <TextBlock x:Name="UnlockProgressText" Style="{StaticResource Muted}" TextAlignment="Center" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="UsePasswordLink" HorizontalAlignment="Center" Margin="0,10,0,0" FontSize="12">
                         <Hyperlink Click="OnUsePasswordClick" Foreground="{DynamicResource TextMuted}">Use master password instead</Hyperlink>
                     </TextBlock>
                 </StackPanel>

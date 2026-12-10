@@ -22,6 +22,7 @@ public partial class SettingsWindow : Window
     private readonly VaultService _vault;
     private readonly Action<bool> _capturingHotkey;
     private readonly Func<Task> _checkForUpdates;
+
     private readonly string _originalTheme;
     private bool _loaded;
 
