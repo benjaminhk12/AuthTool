@@ -10,7 +10,8 @@ Press the shortcut, search, and click: the password or the current 2FA code goes
     already stored in a KeePass entry are shown too (KeePass 2's `TimeOtp-*` fields, KeePassXC's `otp`
     field and the older KeeTrayTOTP fields), but AuthTool never writes to KeePass.
   - **2FA codes**: AuthTool's own store, kept apart from KeePass in
-    `%AppData%\AuthTool\2fa.dat`, encrypted to your Windows account (DPAPI). Codes come in from
+    `%AppData%\AuthTool\2fa.dat`, encrypted to your Windows account (and with Windows Hello while
+    AuthTool is set to lock). Codes come in from
     Google Authenticator's export QR codes, the Authenticator Chrome extension (backup file or QR on
     screen), any `otpauth://` link, or a secret typed by hand.
 - One **+ Add** button (in the picker, Settings and the tray menu) adds a KeePass database or 2FA codes.
@@ -18,6 +19,9 @@ Press the shortcut, search, and click: the password or the current 2FA code goes
   source, or a folder holding just one subfolder, that level is skipped.
 - AuthTool's 2FA codes can be renamed, filed in folders and deleted: right-click one in the picker.
 - **Back up** the 2FA codes from Settings: a password-protected `.authtool2fa` file that any PC can restore.
+- **Move codes to another app**: right-click a code → **Show QR code…** to scan it with a phone app, or
+  **Export** in Settings to save all codes as `otpauth://` links (unencrypted; delete the file after
+  importing). Both ask for Windows Hello first while AuthTool is set to lock.
 - Light and dark themes (or follow Windows).
 - Installs itself for the current user and updates itself from GitHub releases, quietly: an orange dot
   on the tray icon and in the picker says an update is ready.

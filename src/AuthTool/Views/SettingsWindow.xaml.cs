@@ -155,6 +155,37 @@ public partial class SettingsWindow : Window
         catch (Exception ex) { ErrorText.Text = "Couldn't save the backup: " + ex.Message; }
     }
 
+    /// <summary>
+    /// Saves every code as an otpauth:// link, one per line, for other authenticator apps (Bitwarden, KeePassXC,
+    /// Aegis, 2FAS and others import these). Unlike a backup the file isn't encrypted, so it warns first.
+    /// </summary>
+    private async void OnExportLinksClick(object sender, RoutedEventArgs e)
+    {
+        if (_vault.TwoFactor is not { IsUnlocked: true } store) { ErrorText.Text = "Unlock AuthTool first."; return; }
+        if (store.Entries.Count == 0) { ErrorText.Text = "There are no 2FA codes to export yet."; return; }
+        if (Dialogs.Ask(this, "Export 2FA codes as plain links?",
+                "This saves your 2FA secrets unencrypted, as otpauth:// links that other authenticator apps import. " +
+                "Anyone who opens the file can make your codes.\n\nImport it into the other app, then delete it. " +
+                "To keep a copy, use Back up instead: that one is protected with a password.", "Export", "Cancel") != 0) return;
+        if ((_settings.LockWhenIdle || _settings.LockOnWindowsLock) && !await PickerWindow.HelloCheck(this)) return;
+
+        var dlg = new SaveFileDialog
+        {
+            FileName = $"AuthTool 2FA links {DateTime.Now:yyyy-MM-dd}.txt",
+            Filter = "Text file (*.txt)|*.txt",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var links = store.ExportLinks();
+            File.WriteAllLines(dlg.FileName, links, new System.Text.UTF8Encoding(false));
+            ErrorText.Text = "";
+            Dialogs.Ask(this, $"Exported {links.Count} codes",
+                $"Saved to {Path.GetFileName(dlg.FileName)}. Import it into the other app, then delete the file.", "OK");
+        }
+        catch (Exception ex) { ErrorText.Text = "Couldn't save the file: " + ex.Message; }
+    }
+
     /// <summary>Restores codes from a backup file, skipping ones already here.</summary>
     private void OnRestoreClick(object sender, RoutedEventArgs e)
     {

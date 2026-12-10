@@ -228,6 +228,16 @@ public sealed class TwoFactorStore(string path, ISecretProtector protector) : IE
     public static string NormalizeFolder(string? folder) =>
         string.Join(FolderSeparator, (folder ?? "").Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
+    /// <summary>
+    /// Every code as an otpauth:// link (the text inside a 2FA QR code), which other authenticator apps import.
+    /// The links hold the secrets unencrypted.
+    /// </summary>
+    public IReadOnlyList<string> ExportLinks()
+    {
+        lock (_gate)
+            return (_data?.Accounts ?? []).Select(ToSettings).OfType<OtpSettings>().Select(OtpAuthUri.Build).ToList();
+    }
+
     /// <summary>Writes the file again, e.g. after the protection changed. False if the codes aren't open.</summary>
     public bool Rewrite()
     {

@@ -136,6 +136,9 @@
                                 <TextBlock FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="Bring codes back from a backup file">
                                     <Hyperlink Click="OnRestoreClick" Foreground="{DynamicResource Accent}">Restore</Hyperlink>
                                 </TextBlock>
+                                <TextBlock FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="Save the codes as links other authenticator apps can import">
+                                    <Hyperlink Click="OnExportLinksClick" Foreground="{DynamicResource Accent}">Export</Hyperlink>
+                                </TextBlock>
                             </StackPanel>
                             </StackPanel>
                         </Border>

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using AuthTool.Core.Otp;
 using System.Windows.Threading;
 using AuthTool.Core.Vault;
 using AuthTool.Native;
@@ -505,6 +506,7 @@ public partial class PickerWindow : Window
         Menu.Show((FrameworkElement)sender,
         [
             new("Edit…", "\uE70F", () => EditCode(store, row.Entry), "Rename it or move it to a folder"),
+            new("Show QR code…", "\uED14", () => ShowQrCode(row.Entry), "Scan it into another authenticator app"),
             new("Delete…", "\uE74D", () => DeleteCode(store, row.Entry)),
         ], System.Windows.Controls.Primitives.PlacementMode.MousePoint);
     }
@@ -518,6 +520,21 @@ public partial class PickerWindow : Window
             ToastWindow.ShowMessage("That code is no longer there.");
         else
             ToastWindow.ShowMessage($"Saved {(issuer.Length > 0 ? issuer : account)}");
+    }
+
+    private void ShowQrCode(VaultEntry entry)
+    {
+        if (entry.Otp is not { } otp) return;
+        HidePicker();
+        Func<Window, Task<bool>>? confirm = _unlock.WantsHelloProtection ? HelloCheck : null;
+        Dialogs.QrCode(null, entry.Title, entry.UserName, OtpAuthUri.Build(otp), confirm);
+    }
+
+    /// <summary>While AuthTool is set to lock, showing a secret asks for Windows Hello first.</summary>
+    internal static async Task<bool> HelloCheck(Window w)
+    {
+        if (!await WindowsHello.IsAvailableAsync()) return true;
+        return await WindowsHello.VerifyAsync(new WindowInteropHelper(w).Handle, "Show your 2FA secret") == WindowsHello.Result.Verified;
     }
 
     private void DeleteCode(TwoFactorStore store, VaultEntry entry)

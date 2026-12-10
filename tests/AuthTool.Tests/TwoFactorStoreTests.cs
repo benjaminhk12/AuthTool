@@ -36,6 +36,29 @@ public sealed class TwoFactorStoreTests : IDisposable
     }
 
     [Fact]
+    public void ExportedLinksImportBackToTheSameCodes()
+    {
+        var store = NewStore();
+        store.TryUnlock();
+        store.Add(
+        [
+            new OtpSettings { Secret = RfcSecret, Issuer = "Example Co", Account = "user@example.com" },
+            new OtpSettings { Secret = Encoding.ASCII.GetBytes("abcdefghijabcdefghij"), Account = "solo", Digits = 8, Period = 60 },
+        ]);
+
+        var links = store.ExportLinks();
+        Assert.Equal(2, links.Count);
+        Assert.All(links, l => Assert.StartsWith("otpauth://totp/", l));
+        var first = OtpAuthUri.Parse(links.Single(l => l.Contains("Example")));
+        Assert.Equal("Example Co", first.Issuer);
+        Assert.Equal("user@example.com", first.Account);
+        Assert.Equal("287082", first.Generate(T59));
+        var second = OtpAuthUri.Parse(links.Single(l => l.Contains("solo")));
+        Assert.Equal(8, second.Digits);
+        Assert.Equal(60, second.Period);
+    }
+
+    [Fact]
     public void AddedCodesSurviveARestartAndAreEncrypted()
     {
         var store = NewStore();

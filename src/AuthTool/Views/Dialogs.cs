@@ -107,6 +107,75 @@ internal static class Dialogs
         return result;
     }
 
+    /// <summary>
+    /// Shows a 2FA code as a QR code to scan with another authenticator app. With <paramref name="confirm"/>,
+    /// the QR code stays hidden until it returns true (the Windows Hello check); false closes the window.
+    /// </summary>
+    public static void QrCode(Window? owner, string name, string account, string link, Func<Window, Task<bool>>? confirm)
+    {
+        var w = NewWindow(owner, "2FA QR code");
+        w.Width = 400;
+        var panel = Body(w, name, account.Length > 0 ? account : "Scan this with your authenticator app to add the code there.");
+        if (account.Length > 0)
+            panel.Children.Add(new TextBlock { Text = "Scan this with your authenticator app to add the code there.", Style = Style("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -8, 0, 16) });
+
+        // QR codes need a light background to scan, in dark mode too.
+        var image = new System.Windows.Controls.Image { Source = QrBitmap(link), Width = 240, Height = 240 };
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(image, System.Windows.Media.BitmapScalingMode.NearestNeighbor);
+        var frame = new Border
+        {
+            Background = System.Windows.Media.Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(12),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = image,
+        };
+        var waiting = new TextBlock { Text = "Waiting for Windows Hello…", Style = Style("Muted"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var holder = new Grid { Height = 264 };
+        holder.Children.Add(frame);
+        holder.Children.Add(waiting);
+        panel.Children.Add(holder);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Anyone who sees this QR code can make your codes. Close it when you're done.",
+            Style = Style("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0),
+        });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var done = new Button { Content = "Done", Style = Style("PrimaryButton"), IsDefault = true };
+        done.Click += (_, _) => w.Close();
+        row.Children.Add(done);
+        panel.Children.Add(row);
+
+        frame.Visibility = confirm == null ? Visibility.Visible : Visibility.Hidden;
+        waiting.Visibility = confirm == null ? Visibility.Collapsed : Visibility.Visible;
+        if (confirm != null)
+            w.ContentRendered += async (_, _) =>
+            {
+                if (!await confirm(w)) { w.Close(); return; }
+                frame.Visibility = Visibility.Visible;
+                waiting.Visibility = Visibility.Collapsed;
+                w.Activate();
+            };
+        w.ShowDialog();
+    }
+
+    /// <summary>A QR code as a bitmap with one pixel per module (scaled up without smoothing).</summary>
+    private static System.Windows.Media.Imaging.BitmapSource QrBitmap(string text)
+    {
+        var hints = new Dictionary<ZXing.EncodeHintType, object>
+        {
+            [ZXing.EncodeHintType.MARGIN] = 0,
+            [ZXing.EncodeHintType.ERROR_CORRECTION] = ZXing.QrCode.Internal.ErrorCorrectionLevel.M,
+            [ZXing.EncodeHintType.CHARACTER_SET] = "UTF-8",
+        };
+        var m = new ZXing.QrCode.QRCodeWriter().encode(text, ZXing.BarcodeFormat.QR_CODE, 0, 0, hints);
+        byte[] pixels = new byte[m.Width * m.Height];
+        for (int y = 0; y < m.Height; y++)
+            for (int x = 0; x < m.Width; x++)
+                pixels[y * m.Width + x] = m[x, y] ? (byte)0 : (byte)255;
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(m.Width, m.Height, 96, 96,
+            System.Windows.Media.PixelFormats.Gray8, null, pixels, m.Width);
+        bmp.Freeze();
+        return bmp;
+    }
+
     /// <summary>A small "working on it" window with the AuthTool icon, a heading, the current step and a moving bar.</summary>
     public sealed class ProgressWindow
     {
